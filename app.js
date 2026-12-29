@@ -490,56 +490,6 @@ function narrar(fase) {
   return `Quem tem mais chance ocupa uma fatia maior da barra, e a agulha para em uma delas. Ficou *“${nome(passo.escolhida)}”*, que tinha ${porcento(chance)}. Ela escreve e *começa tudo de novo* para a próxima.`;
 }
 
-// A conta do neurônio mais forte
-
-const decimal = (x, casas) =>
-  x.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas }).replace('-', '−');
-
-/** Quantas multiplicações de peso já foram feitas nesta palavra, até o fim da camada. */
-function multiplicacoes(camada) {
-  let n = 0;
-  for (const [qual, { forma }] of Object.entries(ficha.tensores)) {
-    const c = Number.parseInt(qual, 10);
-    if (forma.length > 1 && c <= camada && !desligadas.has(c)) n += forma[0] * forma[1];
-  }
-  return n;
-}
-
-let contaFeita = '';
-function mostrarConta(fase) {
-  const c = camadaAgora();
-  const conta = fase === 1 && passoAtual().contas[c];
-  const chave = conta ? `${vezDaConversa} ${i} ${c}` : '';
-  if (chave === contaFeita) return;
-  contaFeita = chave;
-  $('conta').hidden = !conta;
-  $('palco').classList.toggle('contando', Boolean(conta));
-  if (!conta) return;
-  const { n, partes, soma, outra, ativacao } = conta;
-  const resto = soma - partes.reduce((s, [x, w]) => s + x * w, 0);
-  const linha = (texto, valor, classe = '') =>
-    criar('tr', { className: classe }, criar('td', {}, ...frase(texto)), criar('td', { textContent: valor }));
-  $('conta').replaceChildren(
-    criar('h3', { textContent: `A conta do neurônio ${numero(n + 1)}` }),
-    criar('p', { className: 'legenda', textContent: 'O mais forte da camada. Entrada × peso:' }),
-    criar(
-      'table',
-      {},
-      ...partes.map(([x, w]) => linha(`${decimal(x, 2)} × ${decimal(w, 3)}`, decimal(x * w, 2))),
-      linha(`mais ${numero(ficha.largura - partes.length)} contas iguais`, decimal(resto, 2)),
-      linha('*Soma*', decimal(soma, 2), 'total'),
-      linha('Depois da porta', decimal(soma / (1 + Math.exp(-soma)), 2)),
-      linha('× outra soma, com outros pesos', decimal(outra, 2)),
-      linha('*Ativação dele*', decimal(ativacao, 2), 'total'),
-    ),
-    criar(
-      'p',
-      { className: 'legenda' },
-      ...frase(`Nesta palavra, até aqui: *${numero(Math.round(multiplicacoes(c) / 1e6))} milhões* de contas.`),
-    ),
-  );
-}
-
 // Cada quadro
 
 let ultima = 0;
@@ -560,7 +510,6 @@ function atualizarTextos() {
     b.style.setProperty('--feito', dentro(k));
   }
   const passo = passoAtual();
-  mostrarConta(fase);
   escrever($('legenda-grade'), legendaDaGrade(fase));
   const c = camadaAgora();
   const f = frente();
@@ -651,8 +600,7 @@ function quadro(agora) {
           .map(({ ate, p, id }) => ({ ate, forca: dentro(3) > 0.55 ? (id === vivo.escolhida ? 1 : 0) : p }))
           .filter((s) => s.forca)
       : [];
-  const daConta = fase === 1 && vivo.contas[c] ? c * ficha.neuronios + vivo.contas[c].n : undefined;
-  if (naTela) cerebro.desenhar(agora, { frente: frente(), atencao, saidas, escolhido: selecionado ?? daConta });
+  if (naTela) cerebro.desenhar(agora, { frente: frente(), atencao, saidas, escolhido: selecionado });
 }
 
 function avancar(quanto) {
@@ -688,8 +636,6 @@ function mostrarPasso() {
 
 /** Guarda onde estão os pedaços de texto e as fileiras do placar, para os fios chegarem neles. */
 function medir() {
-  const { offsetTop, offsetLeft, offsetWidth } = $('finalistas');
-  Object.assign($('conta').style, { top: `${offsetTop}px`, left: `${offsetLeft}px`, width: `${offsetWidth}px` });
   const palco = $('palco').getBoundingClientRect();
   const empilhado = innerWidth <= 1080;
   const caixa = $('lido').getBoundingClientRect();

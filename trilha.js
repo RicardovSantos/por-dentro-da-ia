@@ -24,7 +24,6 @@ const porCamada = (v) =>
 const juntar = (partes) => Float32Array.from(partes.flatMap((p) => [...esticar(p)]));
 
 const arredondar = (p) => Number(p.toPrecision(3));
-const fino = (p) => Number(p.toPrecision(5));
 
 export function guardar(passo, acaso, escolhida) {
   return {
@@ -33,13 +32,6 @@ export function guardar(passo, acaso, escolhida) {
     quanto: porCamada(passo.quanto),
     atencao: porCamada(passo.atencao),
     palpites: passo.palpites.map((c) => c.map(([id, p]) => [id, arredondar(p)])),
-    contas: passo.contas.map(({ n, partes, soma, outra, ativacao }) => ({
-      n,
-      partes: partes.map((p) => p.map(fino)),
-      soma: fino(soma),
-      outra: fino(outra),
-      ativacao: fino(ativacao),
-    })),
     pares: paraTexto(passo.pares),
     forcas: encolher(passo.forcas),
     placarIds: paraTexto(passo.placarIds),
