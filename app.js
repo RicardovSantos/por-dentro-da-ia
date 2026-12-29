@@ -53,13 +53,14 @@ let lugares = { chips: [], fileiras: [], barra: [0, 0, 0] };
 
 // Textos
 
-/** Sempre com duas casas, para a soma da lista fechar 100%. */
+/** Sempre com duas casas, para a soma da lista fechar 100%. Só dá 100% quem está sozinha, com a ousadia em zero. */
 const centesimos = (p) => Math.round(p * 1e4) / 100;
 const emPorcento = (x) => `${x.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-const porcento = (p) => {
+const porcento = (p, sozinha = false) => {
   const x = centesimos(p);
-  if (p > 0 && !x) return 'menos de 0,01%';
-  if (p < 1 && x === 100) return 'mais de 99,99%';
+  if (sozinha) return '100%';
+  if (x <= 0) return 'menos de 0,01%';
+  if (x >= 100) return 'mais de 99,99%';
   return emPorcento(x);
 };
 /** Quanto somam as peças que não aparecem na lista. */
@@ -67,7 +68,7 @@ function somaDasOutras(ps) {
   const sobra = 1 - ps.reduce((s, p) => s + p, 0);
   const fecha = centesimos(1) - ps.reduce((s, p) => s + centesimos(p), 0);
   // Com todos os números à vista, o que falta para 100 é exatamente o resto.
-  return fecha > 0.004 && ps.every((p) => centesimos(p) && centesimos(p) < 100) ? emPorcento(fecha) : porcento(Math.max(0, sobra));
+  return fecha > 0.004 && ps.every((p) => centesimos(p) && centesimos(p) < 100) ? emPorcento(fecha) : porcento(sobra);
 }
 const numero = (n, casas = 0) => n.toLocaleString('pt-BR', { maximumFractionDigits: casas });
 
@@ -444,7 +445,7 @@ function narrar(fase) {
   if (dentro(3) <= SAIU) return 'Escolhendo…';
   if (passo.escolhida === ficha.fim) return '*Fim da resposta.*';
   const chance = passo.finalistas.find(([k]) => k === passo.escolhida)[1];
-  return `Escolhida: *“${nome(passo.escolhida)}”*, ${porcento(chance)}`;
+  return `Escolhida: *“${nome(passo.escolhida)}”*, ${porcento(chance, passo.finalistas.length === 1)}`;
 }
 
 // A lista e a barra, ao vivo
@@ -502,7 +503,7 @@ function mostrarLista() {
           onclick: () => trocar(id),
         },
         criar('span', { textContent: id === undefined ? '' : nomeSolto(id) }),
-        criar('span', { textContent: id === undefined ? '' : porcento(p) }),
+        criar('span', { textContent: id === undefined ? '' : porcento(p, todas.length === 1) }),
       );
       if (id !== undefined) b.dataset.id = id;
       if (saiu && id === passo.escolhida) b.className = 'saiu';
@@ -521,7 +522,7 @@ function mostrarLista() {
   const fatias = todas.map(([id, p], k) =>
     criar('i', {
       textContent: p > 0.14 ? nomeSolto(id) : '',
-      title: `${nome(id)}: ${porcento(p)}`,
+      title: `${nome(id)}: ${porcento(p, todas.length === 1)}`,
       estilo: { width: `${p * 100}%`, '--cor': CORES[k % CORES.length] },
     }),
   );
