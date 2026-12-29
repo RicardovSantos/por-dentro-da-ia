@@ -23,7 +23,8 @@ const porCamada = (v) =>
   );
 const juntar = (partes) => Float32Array.from(partes.flatMap((p) => [...esticar(p)]));
 
-const arredondar = (p) => Number(p.toPrecision(6));
+/** Quem não chega a 1 continua abaixo de 1: 100% só quando não há mais ninguém. */
+const arredondar = (p) => (p < 1 ? Math.min(0.999999, Number(p.toPrecision(6))) : p);
 
 export function guardar(passo, acaso, escolhida) {
   return {
