@@ -703,6 +703,10 @@ button.principal:hover:not(:disabled) {
   list-style: none;
 }
 
+.verdade .autor {
+  margin-top: 14px;
+}
+
 .verdade a {
   color: #7fd9fa;
 }

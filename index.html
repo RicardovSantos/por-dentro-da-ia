@@ -4,7 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Por dentro da IA</title>
-<meta name="claude:search" content="Visualizador em português que mostra uma inteligência artificial de verdade escrevendo, palavra por palavra. A pessoa vê os neurônios acendendo em 12 camadas, as notas das 32.000 peças do vocabulário e o sorteio da próxima palavra. Pode fazer perguntas, mudar a ousadia, desligar camadas e trocar a palavra escolhida. Fundo azul-noite com uma rede de pontos roxos e azuis. Também: explicador de LLM, transformer visual, aula de IA.">
+<meta name="description" content="Faça uma pergunta e veja uma IA de verdade montar a resposta, palavra por palavra: os neurônios acendendo, as chances e o sorteio.">
+<link rel="canonical" href="https://por-dentro-da-ia.desenvolvedor.uk/">
+<link rel="icon" href="imagens/icone.svg">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:url" content="https://por-dentro-da-ia.desenvolvedor.uk/">
+<meta property="og:title" content="Por dentro da IA: veja uma IA pensando">
+<meta property="og:description" content="Faça uma pergunta e veja uma IA de verdade montar a resposta, palavra por palavra. Grátis, sem cadastro.">
+<meta property="og:image" content="https://por-dentro-da-ia.desenvolvedor.uk/imagens/previa.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="627">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&display=swap">
 <link rel="stylesheet" href="estilo.css">
@@ -15,7 +26,7 @@
   <form id="formulario">
     <label for="pergunta" class="so-leitor">Sua pergunta</label>
     <input id="pergunta" name="pergunta" maxlength="200" autocomplete="off" placeholder="Pergunte alguma coisa">
-    <button type="submit" class="principal" id="perguntar">Perguntar</button>
+    <button type="submit" class="principal" id="perguntar" disabled>Abrindo…</button>
   </form>
   <p id="estado" role="status">Abrindo…</p>
 </header>
@@ -45,7 +56,7 @@
   </div>
 </section>
 
-<section class="escrita" aria-label="Resposta e controles">
+<section class="escrita" inert aria-label="Resposta e controles">
   <p class="pergunta" id="feita"></p>
   <p class="resposta" id="resposta"></p>
   <div class="controles">
@@ -57,7 +68,7 @@
 </section>
 </div>
 
-<section class="ajustes" aria-label="Ajustes">
+<section class="ajustes" inert aria-label="Ajustes">
     <fieldset id="velocidades"><legend class="so-leitor">Velocidade</legend></fieldset>
     <label class="ousadia" for="ousadia">Ousadia <output id="quanta" for="ousadia">0,6</output>
       <input type="range" id="ousadia" min="0" max="1.5" step="0.1" value="0.6"></label>
@@ -78,7 +89,7 @@
 <section class="testes">
   <h2>Cinco testes para fazer com a turma</h2>
   <p id="aviso-testes"></p>
-  <ol id="testes"></ol>
+  <ol id="testes" inert></ol>
 </section>
 
 <section class="tamanho">
@@ -97,6 +108,7 @@
     <li><b>Os pesos foram compactados</b> para caber no navegador, de 325 para 91 MB. Isso muda as porcentagens e, às vezes, a palavra que fica na frente.</li>
   </ul>
   <p>Modelo: <a href="https://huggingface.co/cnmoro/Tucano-160m-Portuguese-Instruct-v2">Tucano 160M, treinado em português</a>, licença Apache 2.0. Ele é pequeno e erra bastante.</p>
+  <p class="autor">Feito por <a href="https://github.com/RicardovSantos">Ricardo Santos</a>. O código é aberto: <a href="https://github.com/RicardovSantos/por-dentro-da-ia">baixe no GitHub</a> para estudar ou rodar no seu computador.</p>
 </section>
 <script type="module" src="app.js"></script>
 </body>

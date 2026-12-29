@@ -979,12 +979,6 @@ $('tamanhos').append(
 
 // Abrir
 
-// Se a página for atualizada com alguém escrevendo, a pergunta volta para o campo.
-self.claude?.hot?.snapshot?.(() => ({ pergunta: $('pergunta').value }));
-self.claude?.hot?.ready?.((d) => {
-  $('pergunta').value ||= d?.pergunta ?? '';
-});
-
 try {
   const [f, p, n] = await Promise.all([
     buscar('modelo/ficha.json').then((r) => r.json()),
@@ -1013,6 +1007,8 @@ try {
   vigia.observe($('palco'));
   vigia.observe($('vao'));
   $('lido').addEventListener('scroll', medir, { passive: true });
+  // Antes daqui um clique não teria o que fazer.
+  for (const e of document.querySelectorAll('[inert]')) e.inert = false;
   mostrarLigada();
   requestAnimationFrame(quadro);
   await verGravacao(EXEMPLOS[0]);
