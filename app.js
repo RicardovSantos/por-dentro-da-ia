@@ -49,7 +49,7 @@ let pedindo = false;
 let pedida = '';
 const desligadas = new Set();
 let selecionado;
-let lugares = { chips: [], fileiras: [] };
+let lugares = { chips: [], fileiras: [], barra: [0, 0, 0] };
 
 // Textos
 
@@ -108,12 +108,6 @@ const passoAtual = () => conversa.passos[i];
 /** Até que camada o pensamento já chegou, de 0 ao total e um pouco. */
 const frente = () => dentro(1) * (ficha.camadas + 0.6) + (t >= FASES[1].ate ? 1.5 : 0);
 const camadaAgora = () => Math.min(ficha.camadas - 1, Math.floor(dentro(1) * (ficha.camadas + 0.6)));
-
-/** Tocando depressa, a frase fala de uma camada a cada quatro. Senão ela troca antes de dar para ler. */
-const camadaNarrada = () => {
-  const c = camadaAgora();
-  return tocando && velocidade && c < ficha.camadas - 1 ? c - (c % 4) : c;
-};
 
 // O que ela lê
 
@@ -274,14 +268,14 @@ function pintarGrade(passo) {
   };
   const usados = [];
   if (camada >= 0 && !desligadas.has(camada)) {
-    // Antes da nota final só existem os três palpites da camada.
+    // Antes da nota final só existem os palpites da camada.
     const cor = `rgb(${corDaCamada(camada, ficha.camadas).join(' ')})`;
     for (const [id, chance] of passo.palpites[camada]) {
       ponto(id, 6 + 10 * chance, cor, 0.35);
       ponto(id, 2.5 + 3 * chance, '#f2f3fb', 0.95);
     }
     p.globalAlpha = 1;
-    for (const [id] of passo.palpites[camada]) etiqueta(p, id, w, h, usados, '#f2f3fb');
+    for (const [id] of passo.palpites[camada].slice(0, 3)) etiqueta(p, id, w, h, usados, '#f2f3fb');
   }
   if (!varrido) return;
   const { placar, placarIds } = passo;
@@ -319,10 +313,10 @@ function legendaDaGrade(fase) {
           : `${k + 1}ª maior nota`;
     return `“${nome(apontada)}”: ${onde}.`;
   }
-  if (fase === 0) return 'Cada ponto é uma peça que ela conhece. As notas chegam depois de ela pensar.';
-  if (fase === 1) return `Os três palpites da camada ${camadaAgora() + 1}, antes da nota final.`;
-  if (fase === 2) return 'Quanto maior e mais claro o ponto, maior a nota da peça.';
-  return 'O círculo marca a peça escolhida. Passe o dedo ou o mouse para ver as outras.';
+  if (fase === 0) return 'Cada ponto é uma peça que ela conhece.';
+  if (fase === 1) return `Os palpites da camada ${camadaAgora() + 1} no mapa das peças.`;
+  if (dentro(3) <= SAIU) return 'Quanto maior e mais claro o ponto, maior a nota da peça.';
+  return 'O círculo marca a peça escolhida.';
 }
 
 $('grade').onpointermove = $('grade').onpointerdown = (e) => {
@@ -356,34 +350,11 @@ const moradores = () => {
 };
 
 function mostrarPlacar() {
-  const passo = passoAtual();
-  const fileiras = passo.finalistas.slice(0, FILEIRAS);
-  if (!fileiras.some(([id]) => id === passo.escolhida))
-    fileiras[fileiras.length - 1] = passo.finalistas.find(([id]) => id === passo.escolhida);
-  const podeTrocar = ligada && !conversa.gravada;
-  $('finalistas').replaceChildren(
-    ...fileiras.map(([id, p]) => {
-      const b = criar(
-        'button',
-        {
-          type: 'button',
-          disabled: !podeTrocar,
-          title: podeTrocar ? `Escrever “${nome(id)}” e continuar daqui` : '',
-          estilo: { '--p': p },
-          onclick: () => trocar(id),
-        },
-        criar('span', { textContent: nomeSolto(id) }),
-        criar('span', { textContent: porcento(p) }),
-      );
-      b.dataset.id = id;
-      return criar('li', {}, b);
-    }),
-  );
-  $('fatias').replaceChildren(...passo.finalistas.map(([, p]) => criar('i', { estilo: { width: `${p * 100}%` } })));
-  const { escolhida } = passo;
-  const [x, y] = lugarDa(escolhida);
+  const [x, y] = lugarDa(passoAtual().escolhida);
   $('alvo').style.left = `${x * 100}%`;
   $('alvo').style.top = `${y * 100}%`;
+  listaFeita = '';
+  mostrarLista();
 }
 
 // As camadas
@@ -394,8 +365,7 @@ function montarCamadas() {
       criar(
         'button',
         { type: 'button', onclick: () => virarCamada(c), estilo: { '--cor': corDaCamada(c, ficha.camadas).join(' ') } },
-        criar('span', { textContent: c + 1 }),
-        criar('b'),
+        criar('b', { textContent: c + 1 }),
       ),
     ),
   );
@@ -447,47 +417,131 @@ function mostrarResposta() {
 
 // Narração
 
+/** Uma linha só em cima da rede. A explicação de cada etapa fica mais abaixo na página. */
 function narrar(fase) {
   const passo = passoAtual();
-  if (fase === 0)
-    return `O texto é quebrado em pedaços, os *tokens*. Aqui são *${passo.n} peças*, contando a pergunta e o que ela já escreveu. Ela não vê letras: cada peça vira um número, e cada número vira uma lista de ${numero(ficha.largura)} valores.`;
+  if (fase === 0) return `*${passo.n} peças* viram números.`;
   if (fase === 1) {
-    const c = camadaNarrada();
-    if (desligadas.has(c))
-      return `*Camada ${c + 1} de ${ficha.camadas}*: desligada por você. O texto passa direto, sem conta nenhuma.`;
-    const olhou = passo.olhares[c]
-      .map((v, k) => [v, passo.itens[k]])
-      .filter(([v, item]) => !item.marca && v > 0.3)
-      .sort((a, b) => b[0] - a[0])
-      .slice(0, 2)
-      .map(([, item]) => `“${nome(item.id)}”`);
-    const [id, p] = passo.palpites[c][0];
-    const ultima = c === ficha.camadas - 1;
-    const palpite =
-      p < 0.05 && !ultima
-        ? 'Ainda não tem palpite firme'
-        : `${ultima ? 'O palpite final é' : 'Se parasse aqui, escreveria'} *“${nome(id)}”* (${porcento(p)})`;
-    return `*Camada ${c + 1} de ${ficha.camadas}*: ${olhou.length ? `olhou mais para ${olhou.join(' e ')}, e ` : ''}seus ${numero(ficha.neuronios)} neurônios fizeram a conta. ${palpite}.`;
+    const c = camadaAgora();
+    return `*Camada ${c + 1} de ${ficha.camadas}*${desligadas.has(c) ? ': desligada' : ''}`;
   }
-  const [id, p] = passo.finalistas[0];
-  if (fase === 2) {
-    const { ousadia: o } = conversa;
-    const efeito =
-      o > 1
-        ? ' A ousadia alta deixa as de trás mais perto.'
-        : o < 1 && o > 0
-          ? ' A ousadia abaixo de 1 aumenta a vantagem de quem está na frente.'
-          : '';
-    return `As *${numero(ficha.pecas)} peças* que ela conhece ganham uma nota: o quanto cada uma combina como próxima. As ${passo.finalistas.length === 1 ? 'outras são descartadas e fica só a primeira' : `${passo.finalistas.length} melhores seguem`}. Na frente: *“${nome(id)}”*, com ${porcento(p)}.${efeito}`;
-  }
-  if (passo.trocada)
-    return `Você escolheu *“${nome(passo.escolhida)}”* no lugar dela. Agora ela continua como se a ideia fosse dela.`;
-  if (passo.escolhida === ficha.fim)
-    return 'Ficou a peça *“fim da resposta”*. Parar também é uma escolha: é só mais uma das peças que ela conhece.';
+  if (fase === 2) return `Nota para as *${numero(ficha.pecas)} peças*.`;
+  if (passo.trocada) return `Você escolheu *“${nome(passo.escolhida)}”*.`;
+  if (dentro(3) <= SAIU) return 'Escolhendo…';
+  if (passo.escolhida === ficha.fim) return '*Fim da resposta.*';
   const chance = passo.finalistas.find(([k]) => k === passo.escolhida)[1];
-  if (passo.finalistas.length === 1)
-    return `Com a ousadia em zero vai sempre a de maior chance. Ela escreve *“${nome(passo.escolhida)}”* e começa tudo de novo.`;
-  return `Quem tem mais chance ocupa uma fatia maior da barra, e a agulha para em uma delas. Ficou *“${nome(passo.escolhida)}”*, que tinha ${porcento(chance)}. Ela escreve e *começa tudo de novo* para a próxima.`;
+  return `Escolhida: *“${nome(passo.escolhida)}”*, ${porcento(chance)}`;
+}
+
+// A lista e a barra, ao vivo
+
+/** A cor de cada lugar na lista, a mesma da fatia dele na barra. */
+const CORES = ['#1572a3', '#7b2fff', '#0e7c6b', '#a63d63', '#8a6212', '#4455c4'];
+/** Em que ponto da etapa "Escolher" a peça sai. */
+const SAIU = 0.55;
+let listaFeita = '';
+
+/** A camada cujos palpites aparecem na lista. Tocando depressa ela pula algumas, para dar para ler. */
+const camadaDaLista = () => {
+  const c = camadaAgora();
+  const pulo = tocando ? [1, 2, 7][velocidade] : 1;
+  return c === ficha.camadas - 1 ? c : c - (c % pulo);
+};
+
+/** O que a lista mostra agora: nada, os palpites de uma camada ou as finalistas. */
+function mostrarLista() {
+  const passo = passoAtual();
+  const fase = faseDe(t);
+  const saiu = fase === 3 && dentro(3) > SAIU;
+  for (const b of $('finalistas').querySelectorAll('button'))
+    b.classList.toggle('saiu', saiu && Number(b.dataset.id) === passo.escolhida);
+  const c = fase === 1 ? camadaDaLista() : -1;
+  // A escolhida que estava fora da lista entra na última fileira.
+  const deFora = saiu && !passo.finalistas.slice(0, FILEIRAS).some(([id]) => id === passo.escolhida);
+  const chave = [vezDaConversa, i, Math.min(fase, 2), c, deFora, passo.escolhida, ligada, desligadas.size].join();
+  if (chave === listaFeita) return;
+  listaFeita = chave;
+
+  let todas = [];
+  if (fase === 1 && !desligadas.has(c)) todas = passo.palpites[c];
+  if (fase >= 2) todas = passo.finalistas;
+  const fileiras = todas.slice(0, FILEIRAS);
+  if (deFora)
+    fileiras[fileiras.length - 1] = todas.find(([id]) => id === passo.escolhida);
+
+  escrever(
+    $('qual-lista'),
+    fase === 0
+      ? 'Palpites: ainda não pensou'
+      : fase === 1
+        ? `Palpites da camada ${c + 1}${desligadas.has(c) ? ': desligada' : ''}`
+        : `Finalistas, com ousadia ${conversa.ousadia.toLocaleString('pt-BR', { minimumFractionDigits: 1 })}`,
+  );
+
+  const antes = new Map(
+    [...$('finalistas').querySelectorAll('button[data-id]')].map((b) => [b.dataset.id, b.getBoundingClientRect().top]),
+  );
+  const podeTrocar = ligada && !conversa.gravada && fase >= 2;
+  $('finalistas').replaceChildren(
+    ...Array.from({ length: FILEIRAS }, (_, k) => {
+      const [id, p] = fileiras[k] ?? [];
+      const b = criar(
+        'button',
+        {
+          type: 'button',
+          disabled: !podeTrocar || id === undefined,
+          title: podeTrocar && id !== undefined ? `Escrever “${nome(id)}” e continuar daqui` : '',
+          estilo: { '--p': p ?? 0, '--cor': CORES[k] },
+          onclick: () => trocar(id),
+        },
+        criar('span', { textContent: id === undefined ? '' : nomeSolto(id) }),
+        criar('span', { textContent: id === undefined ? '' : porcento(p) }),
+      );
+      if (id !== undefined) b.dataset.id = id;
+      if (saiu && id === passo.escolhida) b.className = 'saiu';
+      return criar('li', {}, b);
+    }),
+  );
+  // Quem mudou de lugar desliza até o novo.
+  for (const b of $('finalistas').querySelectorAll('button[data-id]')) {
+    const de = antes.get(b.dataset.id);
+    const anda = de === undefined ? 0 : de - b.getBoundingClientRect().top;
+    if (parado) continue;
+    if (anda) b.animate([{ transform: `translateY(${anda}px)` }, { transform: 'none' }], 220);
+    else if (de === undefined) b.animate([{ opacity: 0.2 }, { opacity: 1 }], 220);
+  }
+
+  const fatias = todas.map(([id, p], k) =>
+    criar('i', {
+      textContent: p > 0.14 ? nomeSolto(id) : '',
+      title: `${nome(id)}: ${porcento(p)}`,
+      estilo: { width: `${p * 100}%`, '--cor': CORES[k % CORES.length] },
+    }),
+  );
+  const resto = 1 - todas.reduce((s, [, p]) => s + p, 0);
+  if (todas.length && resto > 0.005)
+    fatias.push(criar('i', { className: 'resto', textContent: resto > 0.3 ? 'outras' : '', estilo: { width: `${resto * 100}%` } }));
+  $('fatias').replaceChildren(...fatias);
+  escrever(
+    $('sorteio'),
+    fase === 0
+      ? 'Cada fatia é uma peça.'
+      : fase === 1
+        ? 'Cada fatia é um palpite desta camada.'
+        : passo.finalistas.length === 1
+          ? 'Ousadia zero: vai sempre a primeira.'
+          : 'Cada fatia é uma peça finalista.',
+  );
+  medir();
+}
+
+/** Onde a agulha está agora, de 0 a 1, e a peça da fatia debaixo dela. */
+function agulha() {
+  const passo = passoAtual();
+  const falta = Math.max(0, 1 - dentro(3) / SAIU);
+  const alvo = passo.trocada ? passo.meio : passo.finalistas.length === 1 ? 0.5 : passo.acaso;
+  const x = Math.min(1, Math.max(0, alvo + (parado ? 0 : Math.sin(falta * 13) * 0.45 * falta)));
+  return [x, falta ? sortear(passo.finalistas, x) : passo.escolhida];
 }
 
 // Cada quadro
@@ -516,7 +570,7 @@ function atualizarTextos() {
   for (const [k, b] of [...$('camadas').children].entries()) {
     const visto = f > k + 0.4;
     const [id, p] = passo.palpites[k][0];
-    escrever(b.lastChild, desligadas.has(k) ? 'fora' : visto ? nome(id) : '');
+    escrever(b.lastChild, desligadas.has(k) ? 'fora' : visto ? nome(id) : k + 1);
     b.style.setProperty('--forca', visto && !desligadas.has(k) ? p : 0);
     b.classList.toggle('agora', fase === 1 && k === c);
   }
@@ -528,26 +582,12 @@ function atualizarTextos() {
     );
     chip.style.setProperty('--cor', `rgb(${corDaCamada(c, ficha.camadas).join(' ')})`);
   }
-  $('finalistas').style.setProperty('--cheio', Math.min(1, Math.max(0, (dentro(2) - 0.55) / 0.35)));
-  $('finalistas').style.opacity = dentro(2) > 0.5 ? 1 : 0.25;
-  for (const b of $('finalistas').querySelectorAll('button')) {
-    b.lastChild.style.visibility = dentro(2) > 0.55 ? '' : 'hidden';
-    b.firstChild.style.visibility = dentro(2) > 0.55 ? '' : 'hidden';
-  }
-  const s = dentro(3);
-  const saiu = s > 0.55;
-  for (const b of $('finalistas').querySelectorAll('button'))
-    b.classList.toggle('saiu', saiu && Number(b.dataset.id) === passo.escolhida);
+  mostrarLista();
+  const saiu = dentro(3) > SAIU;
   $('alvo').hidden = !saiu;
-  $('roleta').style.opacity = s > 0 ? 1 : 0.25;
-  const falta = Math.max(0, 1 - s / 0.55);
-  const alvo = passo.trocada ? passo.meio : passo.finalistas.length === 1 ? 0.5 : passo.acaso;
-  const x = alvo + (parado ? 0 : Math.sin(falta * 13) * 0.45 * falta);
-  $('agulha').style.left = `${Math.min(1, Math.max(0, x)) * 100}%`;
-  escrever(
-    $('sorteio'),
-    passo.finalistas.length === 1 ? 'Ousadia zero: vai sempre a primeira.' : 'Cada fatia é uma peça finalista.',
-  );
+  const [x] = agulha();
+  $('agulha').hidden = fase !== 3;
+  $('agulha').style.left = `${x * 100}%`;
   const atual = $('resposta').lastElementChild;
   if (atual?.hidden === saiu) {
     atual.hidden = !saiu;
@@ -594,13 +634,19 @@ function quadro(agora) {
           .sort((a, b) => b.forca - a.forca)
           .slice(0, 6)
       : [];
-  const saidas =
-    fase >= 2 && dentro(2) > 0.55
-      ? lugares.fileiras
-          .map(({ ate, p, id }) => ({ ate, forca: dentro(3) > 0.55 ? (id === vivo.escolhida ? 1 : 0) : p }))
-          .filter((s) => s.forca)
-      : [];
-  if (naTela) cerebro.desenhar(agora, { frente: frente(), atencao, saidas, escolhido: selecionado });
+  let saidas = [];
+  let raio;
+  if (fase === 2) saidas = lugares.fileiras;
+  if (fase === 3) {
+    // O raio procura junto com a agulha e para na vencedora.
+    const [x, id] = agulha();
+    const ate = lugares.fileiras.find((f) => f.id === id)?.ate ?? [
+      lugares.barra[0] + x * lugares.barra[2],
+      lugares.barra[1],
+    ];
+    raio = { ate, caiu: dentro(3) > SAIU, semente: parado ? 1 : Math.floor(agora / 110) };
+  }
+  if (naTela) cerebro.desenhar(agora, { frente: frente(), atencao, saidas, raio, escolhido: selecionado });
 }
 
 function avancar(quanto) {
@@ -647,12 +693,15 @@ function medir() {
         ? [r.x + r.width / 2 - palco.x, Math.min(r.bottom, caixa.bottom) - palco.y]
         : [r.right - palco.x, r.y + r.height / 2 - palco.y];
     }),
-    fileiras: [...$('finalistas').querySelectorAll('button')].map((b) => {
-      const r = b.getBoundingClientRect();
+    barra: ((r) => [r.x - palco.x, r.y - palco.y, r.width])($('roleta').getBoundingClientRect()),
+    fileiras: [...$('finalistas').querySelectorAll('button[data-id]')].map((b) => {
+      // A posição de chegada: a fileira pode estar deslizando.
+      const r = b.parentElement.getBoundingClientRect();
       return {
         id: Number(b.dataset.id),
         p: Number(b.style.getPropertyValue('--p')),
-        ate: [r.x - palco.x, r.y + r.height / 2 - palco.y],
+        // No celular a lista fica embaixo da rede, e os fios descem pela direita.
+        ate: [(innerWidth <= 600 ? r.right : r.x) - palco.x, r.y + r.height / 2 - palco.y],
       };
     }),
   };

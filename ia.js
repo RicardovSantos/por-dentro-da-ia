@@ -13,6 +13,8 @@ export const SEM_MEMORIA = 'sem memória';
 export const PLACAR = 2000;
 /** Só as mais bem colocadas entram no sorteio. */
 export const FINALISTAS = 40;
+/** Quantos palpites de cada camada vão para a tela: um para cada fileira do placar. */
+const PALPITES = 6;
 /** Desconto na nota do que já foi escrito, para a IA não ficar repetindo. */
 const REPETIDA = 1.1;
 const GRUPO = 32;
@@ -411,12 +413,12 @@ export class IA {
       if (visto) {
         const n = this.notasDe(x);
         const p = c === f.camadas - 1 ? null : chances(n);
-        if (p) visto.palpites.push(maiores(p, 3).map((i) => [i, p[i]]));
+        if (p) visto.palpites.push(maiores(p, PALPITES).map((i) => [i, p[i]]));
       }
     }
     if (visto) {
       const p = chances(this.notas.v);
-      visto.palpites.push(maiores(p, 3).map((i) => [i, p[i]]));
+      visto.palpites.push(maiores(p, PALPITES).map((i) => [i, p[i]]));
     }
     return visto;
   }

@@ -16,7 +16,7 @@ void main() {
   float pico = passou * (1.0 - smoothstep(1.0, 2.6, frente - camada));
   luz = mix(antes * resto, agora * (0.62 + 0.38 * pico), passou);
   qual = camada / (fatias - 1.0);
-  gl_PointSize = dpr * e * quadro.w * (1.5 + 12.0 * luz);
+  gl_PointSize = dpr * e * quadro.w * (1.8 + 17.0 * luz);
 }`;
 const PONTOS_FS = `
 precision mediump float;
@@ -27,7 +27,7 @@ void main() {
   vec3 roxo = vec3(0.54, 0.27, 1.0), meio = vec3(0.36, 0.48, 1.0), azul = vec3(0.13, 0.74, 0.95);
   vec3 cor = qual < 0.5 ? mix(roxo, meio, qual * 2.0) : mix(meio, azul, qual * 2.0 - 1.0);
   cor = mix(cor, vec3(0.95, 0.96, 1.0), smoothstep(0.2, 0.8, luz) * (1.0 - d));
-  float a = mix(0.42, 1.0, min(1.0, luz * 2.2)) * (luz > 0.02 ? pow(1.0 - d, 1.1) : 1.0 - d * 0.5);
+  float a = mix(0.44, 1.0, min(1.0, luz * 2.2)) * (luz > 0.02 ? pow(1.0 - d, 1.1) : 1.0 - d * 0.5);
   gl_FragColor = vec4(cor * a, a);
 }`;
 
@@ -179,9 +179,9 @@ export class Cerebro {
 
   enquadrar() {
     const { area, zoom, desvio } = this;
-    this.escala = Math.min(area.width / 3.9, area.height / 2.3) * zoom;
+    this.escala = Math.min(area.width / 4.15, area.height / 2.2) * zoom;
     // Nunca deixa a rede fugir inteira da tela.
-    const folga = [(this.escala * 3.9 - this.escala * 0.6) / 2, (this.escala * 2.3 - this.escala * 0.4) / 2];
+    const folga = [(this.escala * 4.15 - this.escala * 0.6) / 2, (this.escala * 2.2 - this.escala * 0.4) / 2];
     this.desvio = desvio.map((d, k) => (zoom === 1 ? 0 : Math.max(-folga[k], Math.min(folga[k], d))));
     this.centro = [area.x + area.width / 2 + this.desvio[0], area.y + area.height / 2 + this.desvio[1]];
   }
@@ -212,7 +212,7 @@ export class Cerebro {
     return [this.centro[0] + px * this.escala * e, this.centro[1] - py * this.escala * e];
   }
 
-  desenhar(tempo, { frente, atencao, saidas, escolhido }) {
+  desenhar(tempo, { frente, atencao, saidas, raio, escolhido }) {
     if (!this.tela) return;
     const balanco = this.parado ? 0 : (Math.sin(tempo / 5200) * 0.2) / this.zoom ** 2;
     this.giroAgora = [this.giro[0] + balanco, this.giro[1]];
@@ -235,11 +235,11 @@ export class Cerebro {
         this.centro[0],
         this.centro[1],
         this.escala,
-        Math.max(0.62, Math.min(1.15, this.escala / this.zoom / 200)) * Math.sqrt(this.zoom),
+        Math.max(0.8, Math.min(1.25, this.escala / this.zoom / 200)) * Math.sqrt(this.zoom),
       );
       gl.uniform1f(u.frente, frente);
       gl.uniform1f(u.dpr, dpr);
-      gl.uniform1f(u.resto, 0.45);
+      gl.uniform1f(u.resto, 0.6);
       gl.uniform1f(u.fatias, this.camadas);
       gl.uniform2f(u.tela, this.tela.width, this.tela.height);
       gl.drawArrays(gl.POINTS, 0, this.total);
@@ -258,6 +258,7 @@ export class Cerebro {
     if (escolhido !== undefined) this.marcar(p, escolhido);
     p.restore();
     this.fiosDeFora(p, atencao, saidas);
+    if (raio) this.raio(p, raio);
     p.globalCompositeOperation = 'source-over';
   }
 
@@ -277,8 +278,8 @@ export class Cerebro {
         if (!f) continue;
         const [x1, y1] = this.projetar(c * this.neuronios + passo.pares[i * 2]);
         const [x2, y2] = this.projetar((c + 1) * this.neuronios + passo.pares[i * 2 + 1]);
-        p.strokeStyle = `rgb(${r} ${g} ${b} / ${(f * (0.32 + 0.6 * fresco)).toFixed(3)})`;
-        p.lineWidth = 0.6 + f * 1.6;
+        p.strokeStyle = `rgb(${r} ${g} ${b} / ${(f * (0.45 + 0.55 * fresco)).toFixed(3)})`;
+        p.lineWidth = 0.8 + f * (1.4 + 1.8 * fresco);
         p.beginPath();
         p.moveTo(x1, y1);
         p.lineTo(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
@@ -312,6 +313,46 @@ export class Cerebro {
         ate[0] - meio[0] > Math.abs(ate[1] - meio[1]),
       );
     }
+  }
+
+  /** O raio que sai da última camada e cai na peça. `semente` muda o ziguezague de tempos em tempos. */
+  raio(p, { ate, caiu, semente }) {
+    const de = this.meioDaCamada(this.camadas - 1);
+    const [dx, dy] = [ate[0] - de[0], ate[1] - de[1]];
+    const comprimento = Math.hypot(dx, dy) || 1;
+    let s = (semente % 9973) + 1;
+    const acaso = () => {
+      s = (s * 16807) % 2147483647;
+      return s / 2147483647 - 0.5;
+    };
+    const TRECHOS = 14;
+    const pontos = Array.from({ length: TRECHOS + 1 }, (_, k) => {
+      const f = k / TRECHOS;
+      // Treme no meio e fica preso nas duas pontas.
+      const treme = acaso() * Math.min(60, comprimento * 0.12) * Math.sin(Math.PI * f);
+      return [de[0] + dx * f - (dy / comprimento) * treme, de[1] + dy * f + (dx / comprimento) * treme];
+    });
+    const forca = caiu ? 1 : 0.7;
+    p.lineJoin = 'round';
+    for (const [largura, cor] of [
+      [16, `rgb(123 47 255 / ${0.25 * forca})`],
+      [7, `rgb(33 189 242 / ${0.6 * forca})`],
+      [2.5, `rgb(255 255 255 / ${forca})`],
+    ]) {
+      p.strokeStyle = cor;
+      p.lineWidth = largura;
+      p.beginPath();
+      for (const [k, ponto] of pontos.entries()) p[k ? 'lineTo' : 'moveTo'](...ponto);
+      p.stroke();
+    }
+    const brilho = p.createRadialGradient(...ate, 0, ...ate, caiu ? 34 : 18);
+    brilho.addColorStop(0, `rgb(255 255 255 / ${forca})`);
+    brilho.addColorStop(0.35, `rgb(33 189 242 / ${0.6 * forca})`);
+    brilho.addColorStop(1, 'rgb(33 189 242 / 0)');
+    p.fillStyle = brilho;
+    p.beginPath();
+    p.arc(...ate, caiu ? 34 : 18, 0, Math.PI * 2);
+    p.fill();
   }
 
   noVao(x, y) {
