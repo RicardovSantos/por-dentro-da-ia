@@ -7,9 +7,9 @@ const AQUI = new URL('.', import.meta.url);
 const parado = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const FASES = [
-  { nome: 'Ler', ate: 0.12, dica: 'Quebra o texto em peças (tokens) e troca cada uma por números' },
-  { nome: 'Pensar', ate: 0.64, dica: 'Passa os números pelas camadas de neurônios. Não consulta internet nem arquivo' },
-  { nome: 'Pontuar', ate: 0.82, dica: 'Dá uma nota para cada peça que ela conhece: o quanto combina como próxima' },
+  { nome: 'Ler', ate: 0.08, dica: 'Quebra o texto em peças (tokens) e troca cada uma por números' },
+  { nome: 'Pensar', ate: 0.74, dica: 'Passa os números pelas camadas de neurônios. Não consulta internet nem arquivo' },
+  { nome: 'Pontuar', ate: 0.85, dica: 'Dá uma nota para cada peça que ela conhece: o quanto combina como próxima' },
   { nome: 'Escolher', ate: 1, dica: 'Escolhe uma peça. Quem tem mais chance ganha quase sempre' },
 ];
 const VELOCIDADES = [
@@ -53,12 +53,22 @@ let lugares = { chips: [], fileiras: [], barra: [0, 0, 0] };
 
 // Textos
 
-const porcento = (p) =>
-  p >= 0.9995
-    ? '100%'
-    : p < 0.001
-      ? 'menos de 0,1%'
-      : `${(p * 100).toLocaleString('pt-BR', { maximumFractionDigits: p < 0.1 ? 1 : 0 })}%`;
+/** Sempre com duas casas, para a soma da lista fechar 100%. */
+const centesimos = (p) => Math.round(p * 1e4) / 100;
+const emPorcento = (x) => `${x.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+const porcento = (p) => {
+  const x = centesimos(p);
+  if (p > 0 && !x) return 'menos de 0,01%';
+  if (p < 1 && x === 100) return 'mais de 99,99%';
+  return emPorcento(x);
+};
+/** Quanto somam as peças que não aparecem na lista. */
+function somaDasOutras(ps) {
+  const sobra = 1 - ps.reduce((s, p) => s + p, 0);
+  const fecha = centesimos(1) - ps.reduce((s, p) => s + centesimos(p), 0);
+  // Com todos os números à vista, o que falta para 100 é exatamente o resto.
+  return fecha > 0.004 && ps.every((p) => centesimos(p) && centesimos(p) < 100) ? emPorcento(fecha) : porcento(Math.max(0, sobra));
+}
 const numero = (n, casas = 0) => n.toLocaleString('pt-BR', { maximumFractionDigits: casas });
 
 /** Uma peça escrita para gente ler. */
@@ -107,7 +117,11 @@ const dentro = (f) => Math.min(1, Math.max(0, (t - comecoDe(f)) / (FASES[f].ate 
 const passoAtual = () => conversa.passos[i];
 /** Até que camada o pensamento já chegou, de 0 ao total e um pouco. */
 const frente = () => dentro(1) * (ficha.camadas + 0.6) + (t >= FASES[1].ate ? 1.5 : 0);
-const camadaAgora = () => Math.min(ficha.camadas - 1, Math.floor(dentro(1) * (ficha.camadas + 0.6)));
+/** A camada que está na tela. A frase, o botão, a lista e as fatias usam esta mesma. No Rápido, vai de quatro em quatro. */
+const camadaAgora = () => {
+  const c = Math.min(ficha.camadas - 1, Math.floor(dentro(1) * (ficha.camadas + 0.6)));
+  return tocando && velocidade === 2 && c < ficha.camadas - 1 ? c - (c % 4) : c;
+};
 
 // O que ela lê
 
@@ -441,13 +455,6 @@ const CORES = ['#1572a3', '#7b2fff', '#0e7c6b', '#a63d63', '#8a6212', '#4455c4']
 const SAIU = 0.55;
 let listaFeita = '';
 
-/** A camada cujos palpites aparecem na lista. Tocando depressa ela pula algumas, para dar para ler. */
-const camadaDaLista = () => {
-  const c = camadaAgora();
-  const pulo = tocando ? [1, 2, 7][velocidade] : 1;
-  return c === ficha.camadas - 1 ? c : c - (c % pulo);
-};
-
 /** O que a lista mostra agora: nada, os palpites de uma camada ou as finalistas. */
 function mostrarLista() {
   const passo = passoAtual();
@@ -455,7 +462,7 @@ function mostrarLista() {
   const saiu = fase === 3 && dentro(3) > SAIU;
   for (const b of $('finalistas').querySelectorAll('button'))
     b.classList.toggle('saiu', saiu && Number(b.dataset.id) === passo.escolhida);
-  const c = fase === 1 ? camadaDaLista() : -1;
+  const c = fase === 1 ? camadaAgora() : -1;
   // A escolhida que estava fora da lista entra na última fileira.
   const deFora = saiu && !passo.finalistas.slice(0, FILEIRAS).some(([id]) => id === passo.escolhida);
   const chave = [vezDaConversa, i, Math.min(fase, 2), c, deFora, passo.escolhida, ligada, desligadas.size].join();
@@ -520,17 +527,18 @@ function mostrarLista() {
   );
   const resto = 1 - todas.reduce((s, [, p]) => s + p, 0);
   if (todas.length && resto > 0.005)
-    fatias.push(criar('i', { className: 'resto', textContent: resto > 0.3 ? 'outras' : '', estilo: { width: `${resto * 100}%` } }));
+    fatias.push(criar('i', { className: 'resto', textContent: resto > 0.18 ? 'outras' : '', estilo: { width: `${resto * 100}%` } }));
   $('fatias').replaceChildren(...fatias);
+  const outras = (fase === 1 ? ficha.pecas : todas.length) - fileiras.length;
   escrever(
     $('sorteio'),
     fase === 0
       ? 'Cada fatia é uma peça.'
-      : fase === 1
-        ? 'Cada fatia é um palpite desta camada.'
-        : passo.finalistas.length === 1
+      : !todas.length
+        ? ''
+        : todas.length === 1
           ? 'Ousadia zero: vai sempre a primeira.'
-          : 'Cada fatia é uma peça finalista.',
+          : `As outras ${numero(outras)} ${fase === 1 ? 'peças' : 'finalistas'}: ${somaDasOutras(fileiras.map(([, p]) => p))}`,
   );
   medir();
 }
@@ -566,11 +574,10 @@ function atualizarTextos() {
   const passo = passoAtual();
   escrever($('legenda-grade'), legendaDaGrade(fase));
   const c = camadaAgora();
-  const f = frente();
   for (const [k, b] of [...$('camadas').children].entries()) {
-    const visto = f > k + 0.4;
+    const visto = fase > 1 || (fase === 1 && k <= c);
     const [id, p] = passo.palpites[k][0];
-    escrever(b.lastChild, desligadas.has(k) ? 'fora' : visto ? nome(id) : k + 1);
+    escrever(b.lastChild, desligadas.has(k) ? 'fora' : visto ? nomeSolto(id) : k + 1);
     b.style.setProperty('--forca', visto && !desligadas.has(k) ? p : 0);
     b.classList.toggle('agora', fase === 1 && k === c);
   }
@@ -745,7 +752,7 @@ $('etapa').onclick = () => {
     t = comecoDe(1) + ((camadaAgora() + 1.7) / (ficha.camadas + 0.6)) * (FASES[1].ate - comecoDe(1));
   else if (f < 3)
     t = f === 0 ? comecoDe(1) + (0.7 / (ficha.camadas + 0.6)) * (FASES[1].ate - comecoDe(1)) : FASES[f + 1].ate - 0.001;
-  else if (i + 1 < conversa.passos.length) return irPara(i + 1, 0.1);
+  else if (i + 1 < conversa.passos.length) return irPara(i + 1, FASES[0].ate * 0.8);
   tocar(false);
 };
 

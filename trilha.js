@@ -23,7 +23,7 @@ const porCamada = (v) =>
   );
 const juntar = (partes) => Float32Array.from(partes.flatMap((p) => [...esticar(p)]));
 
-const arredondar = (p) => Number(p.toPrecision(3));
+const arredondar = (p) => Number(p.toPrecision(6));
 
 export function guardar(passo, acaso, escolhida) {
   return {
