@@ -449,17 +449,25 @@ button.principal:hover:not(:disabled) {
 
 /* Placar */
 
-.grade {
+.mapa {
   position: relative;
 }
 
 #grade {
   display: block;
   width: 100%;
-  image-rendering: pixelated;
+  aspect-ratio: 4 / 3;
+  border-radius: 6px;
+}
+
+#legenda-grade {
+  min-height: 2.7em;
+  margin: 6px 0 0;
+  line-height: 1.35;
 }
 
 #alvo {
+  pointer-events: none;
   position: absolute;
   width: 18px;
   height: 18px;
@@ -679,6 +687,13 @@ button.principal:hover:not(:disabled) {
 .testes > p {
   max-width: 66ch;
   margin-top: 14px;
+}
+
+.etapas ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 30px;
+  margin-top: 28px;
 }
 
 .ideia dl {
@@ -928,8 +943,8 @@ button.principal:hover:not(:disabled) {
     padding-block: 1px 2px;
   }
 
-  .grade {
-    width: min(100%, max(170px, calc(100svh - 440px)));
+  .mapa {
+    width: min(100%, max(170px, calc(100svh - 490px)));
   }
 
   #finalistas {

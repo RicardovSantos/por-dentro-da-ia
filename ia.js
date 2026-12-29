@@ -7,7 +7,7 @@ export const LIMITE = 384;
 export const ACESOS = 128;
 /** Quantas ligações entre uma camada e a próxima a tela desenha. */
 export const LIGACOES = 24;
-/** Quantas peças do placar vão com a nota exata para a tela. */
+/** Quantas peças do placar vão com a nota para a tela: as maiores. */
 export const PLACAR = 2000;
 /** Só as mais bem colocadas entram no sorteio. */
 export const FINALISTAS = 40;
@@ -165,7 +165,7 @@ export function maiores(v, quantos) {
 }
 
 /** Transforma notas em chances que somam 1. */
-function chances(notas, ousadia = 1) {
+export function chances(notas, ousadia = 1) {
   let maior = Number.NEGATIVE_INFINITY;
   for (const n of notas) if (n > maior) maior = n;
   let soma = 0;
@@ -508,7 +508,7 @@ export class IA {
     const soma = finalistas.reduce((s, i) => s + p[i], 0);
     return {
       placarIds: Uint16Array.from(ids),
-      placar: Float32Array.from(ids, (i) => p[i]),
+      placar: Float32Array.from(ids, (i) => notas[i]),
       finalistas: finalistas.map((i) => [i, p[i] / soma]),
     };
   }

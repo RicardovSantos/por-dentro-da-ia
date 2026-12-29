@@ -7,10 +7,10 @@ const AQUI = new URL('.', import.meta.url);
 const parado = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const FASES = [
-  { nome: 'Ler', ate: 0.12 },
-  { nome: 'Pensar', ate: 0.64 },
-  { nome: 'Pontuar', ate: 0.82 },
-  { nome: 'Sortear', ate: 1 },
+  { nome: 'Ler', ate: 0.12, dica: 'Quebra o texto em peças (tokens) e troca cada uma por números' },
+  { nome: 'Pensar', ate: 0.64, dica: 'Passa os números pelas camadas de neurônios. Não consulta internet nem arquivo' },
+  { nome: 'Pontuar', ate: 0.82, dica: 'Dá uma nota para cada peça que ela conhece: o quanto combina como próxima' },
+  { nome: 'Escolher', ate: 1, dica: 'Escolhe uma peça. Quem tem mais chance ganha quase sempre' },
 ];
 const VELOCIDADES = [
   { nome: 'Aula', ms: 26000 },
@@ -178,39 +178,177 @@ const idsAte = (k) => [...conversa.base, ...conversa.passos.slice(0, k).map((p) 
 
 // O placar
 
-/** Peças por fileira do quadro. São 256 × 192 pontos, um para cada peça. */
-const GRADE = 256;
+/** O quadro tem um lugar para cada peça: 256 × 192. O lugar é sempre o mesmo e não quer dizer nada. */
+const [COLUNAS, LINHAS] = [256, 192];
+/** Espalha as peças. As de número parecido cairiam todas juntas. */
+const ESPALHAR = 30377;
+const lugarDa = (id) => {
+  const k = (id * ESPALHAR) % (COLUNAS * LINHAS);
+  return [((k % COLUNAS) + 0.5) / COLUNAS, (Math.floor(k / COLUNAS) + 0.5) / LINHAS];
+};
 const pincelGrade = $('grade').getContext('2d');
-const imagem = pincelGrade.createImageData(GRADE, 192);
 let gradeFeita = '';
 
+/** Um ponto fraco para cada peça que ela conhece. */
+const fundoDaGrade = (() => {
+  const tela = new OffscreenCanvas(COLUNAS, LINHAS);
+  const p = tela.getContext('2d');
+  p.fillStyle = '#15122f';
+  p.fillRect(0, 0, COLUNAS, LINHAS);
+  p.fillStyle = '#4b4590';
+  for (let y = 0; y < LINHAS; y++) for (let x = y % 2; x < COLUNAS; x += 2) p.fillRect(x, y, 1, 1);
+  return tela;
+})();
+
+/** Escreve o nome ao lado do ponto, se couber sem cobrir outro nome. */
+function etiqueta(p, id, w, h, usados, cor) {
+  const texto = nomeSolto(id).slice(0, 16);
+  const [x, y] = lugarDa(id).map((v, k) => v * [w, h][k]);
+  const largura = p.measureText(texto).width + 10;
+  const cabe = (a, b) =>
+    a >= 2 &&
+    b >= 2 &&
+    a + largura <= w - 2 &&
+    b + 20 <= h - 2 &&
+    usados.every(([c, d, l]) => a + largura < c || a > c + l || b + 20 < d || b > d + 20);
+  const lugar = [
+    [x + 9, y - 10],
+    [x - 9 - largura, y - 10],
+    [x - largura / 2, y - 30],
+    [x - largura / 2, y + 10],
+  ].find(([a, b]) => cabe(a, b));
+  if (!lugar) return;
+  usados.push([...lugar, largura]);
+  p.fillStyle = 'rgb(8 10 20 / 0.8)';
+  p.beginPath();
+  p.roundRect(...lugar, largura, 20, 4);
+  p.fill();
+  p.fillStyle = cor;
+  p.fillText(texto, lugar[0] + 5, lugar[1] + 10.5);
+}
+
 function pintarGrade(passo) {
+  const w = $('grade').clientWidth;
+  const h = $('grade').clientHeight;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const fase = faseDe(t);
   const varrido = Math.min(1, dentro(2) / 0.55);
   const cortado = t >= FASES[2].ate ? 1 : Math.max(0, (dentro(2) - 0.7) / 0.3);
-  const chave = `${vezDaConversa} ${i} ${varrido.toFixed(2)} ${cortado.toFixed(1)}`;
-  if (chave === gradeFeita) return;
+  const saiu = dentro(3) > 0.55;
+  const camada = fase === 1 ? camadaAgora() : -1;
+  const chave = [
+    vezDaConversa,
+    i,
+    passo.escolhida,
+    varrido.toFixed(2),
+    cortado.toFixed(1),
+    saiu,
+    camada,
+    w,
+    dpr,
+  ].join();
+  if (chave === gradeFeita || !w) return;
   gradeFeita = chave;
-  const d = imagem.data;
-  const limite = varrido * GRADE;
-  if (!passo.niveis) {
-    passo.niveis = new Float32Array(ficha.pecas);
-    for (const [k, id] of passo.placarIds.entries())
-      passo.niveis[id] = Math.max(0.04, 1 + Math.log(passo.placar[k] + 1e-9) / 15);
-    passo.naFinal = new Set(passo.finalistas.map(([id]) => id));
+  const p = pincelGrade;
+  if ($('grade').width !== Math.round(w * dpr)) {
+    $('grade').width = Math.round(w * dpr);
+    $('grade').height = Math.round(h * dpr);
   }
-  for (let k = 0; k < ficha.pecas; k++) {
-    const visto = k % GRADE < limite;
-    let v = visto ? passo.niveis[k] : 0;
-    if (cortado && !passo.naFinal.has(k)) v *= 1 - 0.8 * cortado;
-    const na = visto && Math.abs((k % GRADE) - limite) < 3 && varrido < 1 ? 0.5 : 0;
-    const base = (k % GRADE) % 2 === Math.floor(k / GRADE) % 2 ? 1 : 0.8;
-    d[k * 4] = 43 * base + 190 * v ** 2 + 60 * na;
-    d[k * 4 + 1] = 39 * base + 200 * v + 120 * na;
-    d[k * 4 + 2] = 86 * base + 165 * Math.sqrt(v) + 160 * na;
-    d[k * 4 + 3] = 255;
+  p.setTransform(dpr, 0, 0, dpr, 0, 0);
+  p.globalAlpha = 1;
+  p.drawImage(fundoDaGrade, 0, 0, w, h);
+  p.font = '13px B612, Verdana, sans-serif';
+  p.textBaseline = 'middle';
+  const ponto = (id, raio, cor, forca) => {
+    const [x, y] = lugarDa(id);
+    p.globalAlpha = forca;
+    p.fillStyle = cor;
+    p.beginPath();
+    p.arc(x * w, y * h, raio, 0, 7);
+    p.fill();
+  };
+  const usados = [];
+  if (camada >= 0 && !desligadas.has(camada)) {
+    // Antes da nota final só existem os três palpites da camada.
+    const cor = `rgb(${corDaCamada(camada, ficha.camadas).join(' ')})`;
+    for (const [id, chance] of passo.palpites[camada]) {
+      ponto(id, 6 + 10 * chance, cor, 0.35);
+      ponto(id, 2.5 + 3 * chance, '#f2f3fb', 0.95);
+    }
+    p.globalAlpha = 1;
+    for (const [id] of passo.palpites[camada]) etiqueta(p, id, w, h, usados, '#f2f3fb');
   }
-  pincelGrade.putImageData(imagem, 0, 0);
+  if (!varrido) return;
+  const { placar, placarIds } = passo;
+  const menor = placar.at(-1);
+  const alcance = placar[0] - menor || 1;
+  const finais = passo.finalistas.length;
+  // Da menor nota para a maior, para as fortes ficarem por cima.
+  for (let k = placarIds.length - 1; k >= 0; k--) {
+    const id = placarIds[k];
+    if (lugarDa(id)[0] > varrido) continue;
+    const v = (placar[k] - menor) / alcance;
+    const some = k < finais ? 1 : 1 - 0.7 * cortado;
+    if (v > 0.45) ponto(id, 3 + 9 * v ** 2, '#21bdf2', 0.28 * some);
+    ponto(id, 0.7 + 3.6 * v ** 1.5, v > 0.6 ? '#f2f3fb' : '#5fb8f0', (0.3 + 0.7 * v) * some);
+  }
+  p.globalAlpha = 1;
+  if (varrido < 1) return;
+  if (saiu) etiqueta(p, passo.escolhida, w, h, usados, '#7fdcff');
+  for (const [id] of passo.finalistas.slice(0, w < 220 ? 3 : 5))
+    if (!saiu || id !== passo.escolhida) etiqueta(p, id, w, h, usados, '#f2f3fb');
 }
+
+/** A peça debaixo do dedo ou do mouse no quadro. */
+let apontada;
+
+function legendaDaGrade(fase) {
+  const passo = passoAtual();
+  if (apontada !== undefined) {
+    const k = fase >= 2 ? passo.placarIds.indexOf(apontada) : -1;
+    const onde =
+      fase < 2
+        ? 'ainda sem nota'
+        : k < 0
+          ? `fora das ${numero(passo.placarIds.length)} maiores notas`
+          : `${k + 1}ª maior nota`;
+    return `“${nome(apontada)}”: ${onde}.`;
+  }
+  if (fase === 0) return 'Cada ponto é uma peça que ela conhece. As notas chegam depois de ela pensar.';
+  if (fase === 1) return `Os três palpites da camada ${camadaAgora() + 1}, antes da nota final.`;
+  if (fase === 2) return 'Quanto maior e mais claro o ponto, maior a nota da peça.';
+  return 'O círculo marca a peça escolhida. Passe o dedo ou o mouse para ver as outras.';
+}
+
+$('grade').onpointermove = $('grade').onpointerdown = (e) => {
+  const passo = passoAtual();
+  if (!passo) return;
+  const r = $('grade').getBoundingClientRect();
+  const [x, y] = [e.clientX - r.x, e.clientY - r.y];
+  // Perto de um ponto forte vale o ponto. Senão, a peça que mora ali.
+  const fortes = faseDe(t) >= 2 ? [...passo.placarIds.subarray(0, 60)] : [];
+  const perto = fortes.find((id) => {
+    const [a, b] = lugarDa(id);
+    return Math.hypot(a * r.width - x, b * r.height - y) < 8;
+  });
+  const casa =
+    Math.min(LINHAS - 1, Math.max(0, Math.floor((y / r.height) * LINHAS))) * COLUNAS +
+    Math.min(COLUNAS - 1, Math.max(0, Math.floor((x / r.width) * COLUNAS)));
+  apontada = perto ?? moradores()[casa];
+  if (apontada >= pecas.pecas.length) apontada = undefined;
+};
+$('grade').onpointerleave = () => {
+  apontada = undefined;
+};
+let casas;
+/** Que peça mora em cada lugar do quadro. */
+const moradores = () => {
+  if (!casas) {
+    casas = new Uint16Array(COLUNAS * LINHAS);
+    for (let id = 0; id < casas.length; id++) casas[(id * ESPALHAR) % casas.length] = id;
+  }
+  return casas;
+};
 
 function mostrarPlacar() {
   const passo = passoAtual();
@@ -238,8 +376,9 @@ function mostrarPlacar() {
   );
   $('fatias').replaceChildren(...passo.finalistas.map(([, p]) => criar('i', { estilo: { width: `${p * 100}%` } })));
   const { escolhida } = passo;
-  $('alvo').style.left = `${(((escolhida % GRADE) + 0.5) / GRADE) * 100}%`;
-  $('alvo').style.top = `${((Math.floor(escolhida / GRADE) + 0.5) / 192) * 100}%`;
+  const [x, y] = lugarDa(escolhida);
+  $('alvo').style.left = `${x * 100}%`;
+  $('alvo').style.top = `${y * 100}%`;
 }
 
 // As camadas
@@ -306,7 +445,7 @@ function mostrarResposta() {
 function narrar(fase) {
   const passo = passoAtual();
   if (fase === 0)
-    return `Antes de cada palavra, ela leva em conta tudo que veio antes: *${passo.n} peças*, contando a pergunta e o que já escreveu. Ela não vê letras. Cada peça tem um número, e esse número vira uma lista de ${numero(ficha.largura)} valores.`;
+    return `O texto é quebrado em pedaços, os *tokens*. Aqui são *${passo.n} peças*, contando a pergunta e o que ela já escreveu. Ela não vê letras: cada peça vira um número, e cada número vira uma lista de ${numero(ficha.largura)} valores.`;
   if (fase === 1) {
     const c = camadaNarrada();
     if (desligadas.has(c))
@@ -334,16 +473,16 @@ function narrar(fase) {
         : o < 1 && o > 0
           ? ' A ousadia abaixo de 1 aumenta a vantagem de quem está na frente.'
           : '';
-    return `As *${numero(ficha.pecas)} peças* que ela conhece ganham nota ao mesmo tempo, mesmo as que não têm nada a ver. As ${passo.finalistas.length === 1 ? 'outras são descartadas e fica só a primeira' : `${passo.finalistas.length} melhores seguem`}. Na frente: *“${nome(id)}”*, com ${porcento(p)}.${efeito}`;
+    return `As *${numero(ficha.pecas)} peças* que ela conhece ganham uma nota: o quanto cada uma combina como próxima. As ${passo.finalistas.length === 1 ? 'outras são descartadas e fica só a primeira' : `${passo.finalistas.length} melhores seguem`}. Na frente: *“${nome(id)}”*, com ${porcento(p)}.${efeito}`;
   }
   if (passo.trocada)
     return `Você escolheu *“${nome(passo.escolhida)}”* no lugar dela. Agora ela continua como se a ideia fosse dela.`;
   if (passo.escolhida === ficha.fim)
-    return 'Saiu a peça *“fim da resposta”*. Parar também é uma escolha: é só mais uma das peças que ela conhece.';
+    return 'Ficou a peça *“fim da resposta”*. Parar também é uma escolha: é só mais uma das peças que ela conhece.';
   const chance = passo.finalistas.find(([k]) => k === passo.escolhida)[1];
   if (passo.finalistas.length === 1)
-    return `Com a ousadia em zero não há sorteio: vai sempre a primeira. Ela escreve *“${nome(passo.escolhida)}”* e começa tudo de novo.`;
-  return `Agora é sorteio, e quem tem mais chance ocupa uma fatia maior. Saiu *“${nome(passo.escolhida)}”*, que tinha ${porcento(chance)}. Ela escreve e *começa tudo de novo* para a próxima.`;
+    return `Com a ousadia em zero vai sempre a de maior chance. Ela escreve *“${nome(passo.escolhida)}”* e começa tudo de novo.`;
+  return `Quem tem mais chance ocupa uma fatia maior da barra, e a agulha para em uma delas. Ficou *“${nome(passo.escolhida)}”*, que tinha ${porcento(chance)}. Ela escreve e *começa tudo de novo* para a próxima.`;
 }
 
 // Cada quadro
@@ -364,6 +503,7 @@ function atualizarTextos() {
     b.style.setProperty('--feito', dentro(k));
   }
   const passo = passoAtual();
+  $('legenda-grade').textContent = legendaDaGrade(fase);
   const c = camadaAgora();
   const f = frente();
   for (const [k, b] of [...$('camadas').children].entries()) {
@@ -398,7 +538,7 @@ function atualizarTextos() {
   const x = alvo + (parado ? 0 : Math.sin(falta * 13) * 0.45 * falta);
   $('agulha').style.left = `${Math.min(1, Math.max(0, x)) * 100}%`;
   $('sorteio').textContent =
-    passo.finalistas.length === 1 ? 'Ousadia zero: sem sorteio.' : 'Cada fatia é uma peça finalista.';
+    passo.finalistas.length === 1 ? 'Ousadia zero: vai sempre a primeira.' : 'Cada fatia é uma peça finalista.';
   const atual = $('resposta').lastElementChild;
   if (atual?.hidden === saiu) {
     atual.hidden = !saiu;
@@ -550,6 +690,7 @@ $('fases').append(
       criar('button', {
         type: 'button',
         textContent: f.nome,
+        title: f.dica,
         onclick: () => irParaFase(k),
       }),
     ),
@@ -1029,7 +1170,7 @@ const TESTES = [
   },
   {
     nome: 'Com ousadia demais, ela viaja',
-    veja: 'Em 1,5 as fatias da roleta ficam parecidas, e palavras improváveis começam a sair. Uma escolha estranha puxa a próxima.',
+    veja: 'Em 1,5 as fatias da barra ficam parecidas, e palavras improváveis começam a sair. Uma escolha estranha puxa a próxima.',
     viva: () => testar('Por que o céu é azul?', 1.5),
   },
   {

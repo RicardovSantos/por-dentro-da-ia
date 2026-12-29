@@ -1,5 +1,6 @@
 // Confere a IA da página contra os números do modelo original, calculados com o PyTorch e guardados em original.json.
 // Uso: node ferramentas/conferir.mjs
+import { chances } from '../ia.js';
 import { readFileSync } from 'node:fs';
 import { abrir } from './abrir.mjs';
 
@@ -19,8 +20,9 @@ for (const { texto, ids, original, compacto } of casos) {
   conferir(cortado.join() === ids.join(), `corta igual: ${JSON.stringify(pergunta ?? texto)}`);
   ia.recomecar();
   ia.situar(ids, 0);
-  const { placarIds, placar } = ia.pensar(1);
-  const desvio = (certas) => Math.max(...certas.map(([id, p]) => Math.abs((placar[placarIds.indexOf(id)] ?? 0) - p)));
+  ia.pensar(1);
+  const p = chances(ia.ultimasNotas);
+  const desvio = (certas) => Math.max(...certas.map(([id, certa]) => Math.abs(p[id] - certa)));
   conferir(
     desvio(compacto) < 0.003,
     `mesma conta que o PyTorch com os pesos de 4 bits: ${desvio(compacto).toFixed(5)}`,

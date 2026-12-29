@@ -35,8 +35,7 @@ export function guardar(passo, acaso, escolhida) {
     pares: paraTexto(passo.pares),
     forcas: encolher(passo.forcas),
     placarIds: paraTexto(passo.placarIds),
-    // As chances vão em escala de potência, porque a primeira pode ser um milhão de vezes a última.
-    placar: encolher(passo.placar.map((p) => Math.log(p + 1e-12))),
+    placar: encolher(passo.placar),
     finalistas: passo.finalistas.map(([id, p]) => [id, arredondar(p)]),
     acaso: arredondar(acaso),
     escolhida,
@@ -52,6 +51,6 @@ export function abrirPasso(g) {
     pares: deTexto(g.pares, Uint16Array),
     forcas: esticar(g.forcas),
     placarIds: deTexto(g.placarIds, Uint16Array),
-    placar: esticar(g.placar).map(Math.exp),
+    placar: esticar(g.placar),
   };
 }

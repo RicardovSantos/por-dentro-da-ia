@@ -4,7 +4,7 @@
 
 ![A IA escolhendo a próxima palavra: a rede no meio e as chances de cada palavra à direita](imagens/tela.jpg)
 
-Página que mostra uma IA de verdade escrevendo, palavra por palavra: o que ela lê, os neurônios que acendem em cada camada, a nota das 49.152 peças do vocabulário e o sorteio da próxima. Serve para aprender e para dar aula.
+Página que mostra uma IA de verdade escrevendo, palavra por palavra: o que ela lê, os neurônios que acendem em cada camada, a nota das 49.152 peças do vocabulário e a escolha da próxima. Serve para aprender e para dar aula.
 
 O modelo é o [Tucano 2 de 0,5B](https://huggingface.co/Polygl0t/Tucano2-qwen-0.5B-Instruct), em português, com 490 milhões de pesos e licença Apache 2.0. Ele roda inteiro no navegador, sem servidor e sem chave.
 

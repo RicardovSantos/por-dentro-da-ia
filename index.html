@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Por dentro da IA</title>
-<meta name="description" content="Faça uma pergunta e veja uma IA de verdade montar a resposta, palavra por palavra: os neurônios acendendo, as chances e o sorteio.">
+<meta name="description" content="Faça uma pergunta e veja uma IA de verdade montar a resposta, palavra por palavra: os neurônios acendendo, as chances e a escolha.">
 <link rel="canonical" href="https://por-dentro-da-ia.desenvolvedor.uk/">
 <link rel="icon" href="imagens/icone.svg">
 <meta property="og:type" content="website">
@@ -54,7 +54,10 @@
   </div>
   <div class="placar">
     <h2>O placar das 49.152 peças</h2>
-    <div class="grade"><canvas id="grade" width="256" height="192" role="img" aria-label="Um ponto para cada peça do vocabulário, mais claro quanto maior a chance"></canvas><i id="alvo" hidden></i></div>
+    <div class="grade">
+      <div class="mapa"><canvas id="grade" role="img" aria-label="Um ponto para cada peça que ela conhece, maior e mais claro quanto maior a nota"></canvas><i id="alvo" hidden></i></div>
+      <p class="legenda" id="legenda-grade"></p>
+    </div>
     <ol id="finalistas"></ol>
     <div class="roleta" id="roleta"><div id="fatias"></div><i id="agulha"></i></div>
     <p class="legenda" id="sorteio"></p>
@@ -78,6 +81,16 @@
     <label class="ousadia" for="ousadia">Ousadia <output id="quanta" for="ousadia">0,2</output>
       <input type="range" id="ousadia" min="0" max="1.5" step="0.1" value="0.2"></label>
   <div class="exemplos" id="exemplos"></div>
+</section>
+
+<section class="etapas">
+  <h2>O que acontece em cada etapa</h2>
+  <ol>
+    <li><b>Ler.</b> O texto é quebrado em pedaços, os tokens, e cada um vira números. Computador só faz conta com número.</li>
+    <li><b>Pensar.</b> Os números passam pelas 28 camadas. Cada uma vê quais palavras têm a ver com quais e refina a ideia. Ela não consulta internet nem arquivo: o que aprendeu está nos pesos.</li>
+    <li><b>Pontuar.</b> Ela dá uma nota para cada uma das 49.152 peças que conhece: o quanto combina como próxima. As notas viram porcentagens.</li>
+    <li><b>Escolher.</b> Uma peça é escolhida por um sorteio com pesos. Quem tem mais chance ganha quase sempre, e a ousadia controla o quanto as outras podem ganhar. A peça entra no texto e tudo recomeça.</li>
+  </ol>
 </section>
 
 <section class="ideia">
