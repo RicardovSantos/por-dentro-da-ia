@@ -7,6 +7,10 @@ export const LIMITE = 384;
 export const ACESOS = 128;
 /** Quantas ligações entre uma camada e a próxima a tela desenha. */
 export const LIGACOES = 24;
+/** Quantas multiplicações da conta de um neurônio aparecem uma a uma: as que mais pesam. */
+const PARCELAS = 3;
+/** O aviso de que o aparelho não tem memória livre para os pesos. */
+export const SEM_MEMORIA = 'sem memória';
 /** Quantas peças do placar vão com a nota para a tela: as maiores. */
 export const PLACAR = 2000;
 /** Só as mais bem colocadas entram no sorteio. */
@@ -204,8 +208,9 @@ export class IA {
         this.nucleo = new WebAssembly.Instance(new WebAssembly.Module(bytes), { env: { memory: memoria } }).exports;
         this.memoria = memoria.buffer;
         this.rapido = true;
-      } catch {
-        // Navegador antigo ou com WebAssembly bloqueado: segue no modo lento.
+      } catch (e) {
+        // Navegador antigo ou com WebAssembly bloqueado segue no modo lento. Sem memória, nem isso.
+        if (e instanceof RangeError) throw new Error(SEM_MEMORIA);
       }
     }
     if (!this.rapido) {
@@ -356,6 +361,7 @@ export class IA {
     const x = this.linha('entrada', id);
     const visto = ver && {
       ativacoes: new Float32Array(f.camadas * N),
+      chegam: new Float32Array(f.camadas * L),
       atencao: new Float32Array(f.camadas * (pos + 1)),
       palpites: [],
     };
@@ -397,6 +403,7 @@ export class IA {
 
         this.normalizar(x, `${c}.norma2`);
         this.arredondar(L);
+        if (visto) this.chegando(visto.chegam.subarray(c * L, (c + 1) * L));
         const porta = this.vezes(`${c}.porta`, this.porta);
         const sobe = this.vezes(`${c}.sobe`, this.sobe);
         for (let i = 0; i < N; i++) this.h.v[i] = (porta[i] / (1 + Math.exp(-porta[i]))) * sobe[i];
@@ -462,10 +469,40 @@ export class IA {
       quanto,
       atencao: visto.atencao,
       palpites: visto.palpites,
+      contas: this.contas(tops, visto),
       ...this.ligacoes(tops, visto.ativacoes),
       ...this.placar(ousadia),
       ms: performance.now() - comeco,
     };
+  }
+
+  /** Os números que estão entrando na conta agora, como o núcleo usa. */
+  chegando(para) {
+    const q = new Int16Array(this.memoria, this.hq, para.length);
+    for (let i = 0; i < para.length; i++) para[i] = q[i] * this.he.v[Math.floor(i / GRUPO)];
+  }
+
+  /**
+   * A conta do neurônio mais forte de cada camada. Ele faz duas somas de número que chega vezes peso.
+   * A primeira passa por uma curva, a porta, e multiplica a segunda. O resultado é a ativação.
+   */
+  contas(tops, { chegam, ativacoes }) {
+    const { largura: L, neuronios: N } = this.f;
+    return tops.map(([n], c) => {
+      if (this.desligadas.has(c)) return null;
+      const x = chegam.subarray(c * L, (c + 1) * L);
+      const pesos = this.linha(`${c}.porta`, n);
+      const outros = this.linha(`${c}.sobe`, n);
+      const partes = pesos.map((w, i) => w * x[i]);
+      const somar = (v) => v.reduce((s, y) => s + y, 0);
+      return {
+        n,
+        partes: maiores(partes.map(Math.abs), PARCELAS).map((i) => [x[i], pesos[i]]),
+        soma: somar(partes),
+        outra: somar(outros.map((w, i) => w * x[i])),
+        ativacao: ativacoes[c * N + n],
+      };
+    });
   }
 
   /** Quanto cada neurônio forte de uma camada mexe com os fortes da próxima: ativação vezes peso. */

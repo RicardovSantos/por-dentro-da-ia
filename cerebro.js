@@ -54,6 +54,8 @@ export class Cerebro {
     this.total = camadas * neuronios;
     this.giro = [0.36, 0.14];
     this.zoom = 1;
+    /** Pontos de verdade por ponto da tela. Baixa num aparelho lento. */
+    this.nitidez = Math.min(2, window.devicePixelRatio || 1);
     /** Quanto o centro da rede saiu do lugar, em pontos da tela. */
     this.desvio = [0, 0];
     this.frente = 0;
@@ -165,7 +167,7 @@ export class Cerebro {
   }
 
   medir(tela, area) {
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = this.nitidez;
     this.tela = tela;
     for (const t of [this.pontos, this.fios]) {
       t.width = Math.round(tela.width * this.dpr);

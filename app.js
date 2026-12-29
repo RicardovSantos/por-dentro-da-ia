@@ -1,5 +1,5 @@
 import { Cerebro, corDaCamada } from './cerebro.js';
-import { INSTRUCAO, Pecas, sortear } from './ia.js';
+import { INSTRUCAO, Pecas, SEM_MEMORIA, sortear } from './ia.js';
 import { abrirPasso } from './trilha.js';
 
 const $ = (id) => document.getElementById(id);
@@ -84,6 +84,11 @@ const criar = (tipo, dados = {}, ...filhos) => {
 };
 /** Monta uma frase em que o que está entre asteriscos sai em negrito. */
 const frase = (texto) => texto.split('*').map((p, k) => (k % 2 ? criar('b', { textContent: p }) : p));
+
+/** Só mexe na página se o texto mudou: escrever o mesmo a cada quadro custa caro no celular. */
+const escrever = (e, texto) => {
+  if (e.textContent !== texto) e.textContent = texto;
+};
 
 function avisar(texto, erro = false) {
   $('estado').textContent = texto;
@@ -485,9 +490,61 @@ function narrar(fase) {
   return `Quem tem mais chance ocupa uma fatia maior da barra, e a agulha para em uma delas. Ficou *“${nome(passo.escolhida)}”*, que tinha ${porcento(chance)}. Ela escreve e *começa tudo de novo* para a próxima.`;
 }
 
+// A conta do neurônio mais forte
+
+const decimal = (x, casas) =>
+  x.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas }).replace('-', '−');
+
+/** Quantas multiplicações de peso já foram feitas nesta palavra, até o fim da camada. */
+function multiplicacoes(camada) {
+  let n = 0;
+  for (const [qual, { forma }] of Object.entries(ficha.tensores)) {
+    const c = Number.parseInt(qual, 10);
+    if (forma.length > 1 && c <= camada && !desligadas.has(c)) n += forma[0] * forma[1];
+  }
+  return n;
+}
+
+let contaFeita = '';
+function mostrarConta(fase) {
+  const c = camadaAgora();
+  const conta = fase === 1 && passoAtual().contas[c];
+  const chave = conta ? `${vezDaConversa} ${i} ${c}` : '';
+  if (chave === contaFeita) return;
+  contaFeita = chave;
+  $('conta').hidden = !conta;
+  $('palco').classList.toggle('contando', Boolean(conta));
+  if (!conta) return;
+  const { n, partes, soma, outra, ativacao } = conta;
+  const resto = soma - partes.reduce((s, [x, w]) => s + x * w, 0);
+  const linha = (texto, valor, classe = '') =>
+    criar('tr', { className: classe }, criar('td', {}, ...frase(texto)), criar('td', { textContent: valor }));
+  $('conta').replaceChildren(
+    criar('h3', { textContent: `A conta do neurônio ${numero(n + 1)}` }),
+    criar('p', { className: 'legenda', textContent: 'O mais forte da camada. Entrada × peso:' }),
+    criar(
+      'table',
+      {},
+      ...partes.map(([x, w]) => linha(`${decimal(x, 2)} × ${decimal(w, 3)}`, decimal(x * w, 2))),
+      linha(`mais ${numero(ficha.largura - partes.length)} contas iguais`, decimal(resto, 2)),
+      linha('*Soma*', decimal(soma, 2), 'total'),
+      linha('Depois da porta', decimal(soma / (1 + Math.exp(-soma)), 2)),
+      linha('× outra soma, com outros pesos', decimal(outra, 2)),
+      linha('*Ativação dele*', decimal(ativacao, 2), 'total'),
+    ),
+    criar(
+      'p',
+      { className: 'legenda' },
+      ...frase(`Nesta palavra, até aqui: *${numero(Math.round(multiplicacoes(c) / 1e6))} milhões* de contas.`),
+    ),
+  );
+}
+
 // Cada quadro
 
 let ultima = 0;
+/** Com a rede fora da tela, não gasta bateria desenhando. */
+let naTela = true;
 let narrado = '';
 
 function atualizarTextos() {
@@ -503,13 +560,14 @@ function atualizarTextos() {
     b.style.setProperty('--feito', dentro(k));
   }
   const passo = passoAtual();
-  $('legenda-grade').textContent = legendaDaGrade(fase);
+  mostrarConta(fase);
+  escrever($('legenda-grade'), legendaDaGrade(fase));
   const c = camadaAgora();
   const f = frente();
   for (const [k, b] of [...$('camadas').children].entries()) {
     const visto = f > k + 0.4;
     const [id, p] = passo.palpites[k][0];
-    b.lastChild.textContent = desligadas.has(k) ? 'fora' : visto ? nome(id) : '';
+    escrever(b.lastChild, desligadas.has(k) ? 'fora' : visto ? nome(id) : '');
     b.style.setProperty('--forca', visto && !desligadas.has(k) ? p : 0);
     b.classList.toggle('agora', fase === 1 && k === c);
   }
@@ -537,8 +595,10 @@ function atualizarTextos() {
   const alvo = passo.trocada ? passo.meio : passo.finalistas.length === 1 ? 0.5 : passo.acaso;
   const x = alvo + (parado ? 0 : Math.sin(falta * 13) * 0.45 * falta);
   $('agulha').style.left = `${Math.min(1, Math.max(0, x)) * 100}%`;
-  $('sorteio').textContent =
-    passo.finalistas.length === 1 ? 'Ousadia zero: vai sempre a primeira.' : 'Cada fatia é uma peça finalista.';
+  escrever(
+    $('sorteio'),
+    passo.finalistas.length === 1 ? 'Ousadia zero: vai sempre a primeira.' : 'Cada fatia é uma peça finalista.',
+  );
   const atual = $('resposta').lastElementChild;
   if (atual?.hidden === saiu) {
     atual.hidden = !saiu;
@@ -546,8 +606,23 @@ function atualizarTextos() {
   }
 }
 
+/** Num aparelho que não dá conta, a rede passa a ser desenhada com menos detalhe. */
+const demoras = [];
+function aliviar(ms) {
+  if (ms > 1000) return;
+  demoras.push(ms);
+  if (demoras.length < 45) return;
+  const meio = demoras.sort((a, b) => a - b)[22];
+  demoras.length = 0;
+  if (meio > 40 && cerebro.nitidez > 1) {
+    cerebro.nitidez = Math.max(1, cerebro.nitidez - 0.5);
+    cerebro.medir(cerebro.tela, cerebro.area);
+  }
+}
+
 function quadro(agora) {
   requestAnimationFrame(quadro);
+  if (cerebro && ultima) aliviar(agora - ultima);
   const dt = Math.min(100, agora - ultima);
   ultima = agora;
   const passo = passoAtual();
@@ -576,7 +651,8 @@ function quadro(agora) {
           .map(({ ate, p, id }) => ({ ate, forca: dentro(3) > 0.55 ? (id === vivo.escolhida ? 1 : 0) : p }))
           .filter((s) => s.forca)
       : [];
-  cerebro.desenhar(agora, { frente: frente(), atencao, saidas, escolhido: selecionado });
+  const daConta = fase === 1 && vivo.contas[c] ? c * ficha.neuronios + vivo.contas[c].n : undefined;
+  if (naTela) cerebro.desenhar(agora, { frente: frente(), atencao, saidas, escolhido: selecionado ?? daConta });
 }
 
 function avancar(quanto) {
@@ -612,6 +688,8 @@ function mostrarPasso() {
 
 /** Guarda onde estão os pedaços de texto e as fileiras do placar, para os fios chegarem neles. */
 function medir() {
+  const { offsetTop, offsetLeft, offsetWidth } = $('finalistas');
+  Object.assign($('conta').style, { top: `${offsetTop}px`, left: `${offsetLeft}px`, width: `${offsetWidth}px` });
   const palco = $('palco').getBoundingClientRect();
   const empilhado = innerWidth <= 1080;
   const caixa = $('lido').getBoundingClientRect();
@@ -798,25 +876,67 @@ async function baixarParte(parte, aoChegar) {
   return tudo.buffer;
 }
 
+/**
+ * Quando falta memória, o celular fecha a página sem avisar. Esta marca fica no navegador enquanto a IA está ligada
+ * e a página à vista, e sai quando a pessoa fecha ou troca de aba. Se sobrou, a página caiu.
+ */
+const MARCA = 'ia-ligada';
+function marcarRisco() {
+  try {
+    if (ligando && !document.hidden) localStorage.setItem(MARCA, '1');
+    else localStorage.removeItem(MARCA);
+  } catch {
+    // Sem lugar para guardar, fica só sem o aviso.
+  }
+}
+const caiu = (() => {
+  try {
+    return localStorage.getItem(MARCA) === '1';
+  } catch {
+    return false;
+  }
+})();
+addEventListener('visibilitychange', marcarRisco);
+addEventListener('pagehide', () => {
+  try {
+    localStorage.removeItem(MARCA);
+  } catch {
+    // Nada a tirar.
+  }
+});
+
+/** O que dizer antes de a pessoa ligar a IA. */
+const convite = () => {
+  if (caiu)
+    return 'Da última vez a página fechou sozinha com a IA ligada: deve faltar memória neste aparelho. As respostas gravadas funcionam normalmente.';
+  if (navigator.deviceMemory <= 2)
+    return `Este aparelho tem pouca memória e pode não aguentar a IA ligada (${megas()} MB). As respostas gravadas funcionam normalmente.`;
+  return `Você está vendo uma resposta gravada desta IA. Para fazer a sua pergunta, ela baixa ${megas()} MB, uma vez só.`;
+};
+
 function ligar() {
   ligando ??= ligarMesmo().catch((e) => {
     ligando = null;
+    marcarRisco();
     trabalhador?.terminate();
     console.error(e);
     avisar(
       e.negado
         ? 'Este link não entrega os pesos da IA. Aqui dá para ver só as três respostas gravadas.'
-        : 'Não consegui ligar a IA. Confira a internet e tente de novo.',
+        : e.message === SEM_MEMORIA
+          ? 'Falta memória livre neste aparelho para ligar a IA. Feche outros programas e tente de novo, ou veja as respostas gravadas.'
+          : 'Não consegui ligar a IA. Confira a internet e tente de novo.',
       true,
     );
     mostrarLigada();
     throw e;
   });
+  mostrarLigada();
+  marcarRisco();
   return ligando;
 }
 
 async function ligarMesmo() {
-  mostrarLigada();
   trabalhador = new Worker(new URL('trabalhador.js', AQUI), { type: 'module' });
   trabalhador.onmessage = ({ data }) => {
     const e = espera.get(data.vez);
@@ -875,6 +995,9 @@ function mostrarLigada() {
     if (b.dataset.viva) b.textContent = ligada ? 'Fazer' : 'Ligar e fazer';
 }
 
+/** A partir de quantos milissegundos por palavra vale avisar que o aparelho é lento. */
+const DEVAGAR = 1500;
+
 /** Mantém o próximo passo pronto, para a animação não esperar pela conta. */
 async function adiantar() {
   if (conversa.gravada || pedindo || acabou() || conversa.passos.length > i + 1) return;
@@ -893,6 +1016,8 @@ async function adiantar() {
       passo.escolhida = sortear(passo.finalistas, passo.acaso);
       conversa.passos.push(passo);
       if (conversa.passos.length === i + 1) mostrarPasso();
+      if (passo.ms > DEVAGAR && conversa.passos.length === 2)
+        avisar(`IA ligada. Este aparelho leva cerca de ${numero(passo.ms / 1000)} segundos por palavra.`);
     }
   } catch (e) {
     console.error(e);
@@ -982,10 +1107,7 @@ async function verGravacao({ nome: qual, pergunta }) {
   $('ousadia').oninput();
   mostrarPasso();
   tocar(true);
-  if (!ligando)
-    avisar(
-      `Você está vendo uma resposta gravada desta IA. Para fazer a sua pergunta, ela baixa ${megas()} MB, uma vez só.`,
-    );
+  if (!ligando) avisar(convite());
 }
 
 $('formulario').onsubmit = (e) => {
@@ -1237,6 +1359,9 @@ try {
     medir();
   };
   const vigia = new ResizeObserver(arrumar);
+  new IntersectionObserver(([e]) => {
+    naTela = e.isIntersecting;
+  }).observe($('palco'));
   vigia.observe($('palco'));
   vigia.observe($('vao'));
   $('lido').addEventListener('scroll', medir, { passive: true });

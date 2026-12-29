@@ -30,6 +30,15 @@ for (const { texto, ids, original, compacto } of casos) {
   console.log(`      distância para o modelo sem compactar: ${desvio(original).toFixed(3)}`);
 }
 const curto = casos.at(-1).ids;
+
+// A conta que aparece na tela tem de dar a ativação que o motor usou.
+ia.recomecar();
+ia.situar(curto, 0);
+const erroDaConta = Math.max(
+  ...ia.pensar(1).contas.map(({ soma, outra, ativacao }) => Math.abs((soma / (1 + Math.exp(-soma))) * outra - ativacao)),
+);
+conferir(erroDaConta < 1e-3, `a conta do neurônio na tela dá a ativação de verdade: ${erroDaConta.toFixed(6)}`);
+
 for (const x of [ia, lenta]) x.situar(curto, 0);
 const [a, b] = [ia.pensar(1), lenta.pensar(1)];
 conferir(
