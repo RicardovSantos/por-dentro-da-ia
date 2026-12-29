@@ -16,7 +16,7 @@ function encolher(v) {
 const esticar = ([maior, t]) => Float32Array.from(deTexto(t, Int8Array), (x) => (x / 127) * maior);
 
 /** O mesmo, camada por camada: as últimas são bem mais fortes que as do meio. */
-const CAMADAS = 12;
+const CAMADAS = 28;
 const porCamada = (v) =>
   Array.from({ length: CAMADAS }, (_, c) =>
     encolher(v.subarray((c * v.length) / CAMADAS, ((c + 1) * v.length) / CAMADAS)),

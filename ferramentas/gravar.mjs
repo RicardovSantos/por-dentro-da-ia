@@ -6,9 +6,9 @@ import { guardar } from '../trilha.js';
 import { abrir } from './abrir.mjs';
 
 const EXEMPLOS = [
-  { nome: 'capital', pergunta: 'Qual é a capital do Brasil?', semente: 3, ousadia: 0.6 },
-  { nome: 'ceu', pergunta: 'Por que o céu é azul?', semente: 3, ousadia: 0.6 },
-  { nome: 'descobriu', pergunta: 'Quem descobriu o Brasil?', semente: 1, ousadia: 0.2 },
+  { nome: 'capital', pergunta: 'Qual é a capital do Brasil?', semente: 3, ousadia: 0.2 },
+  { nome: 'ceu', pergunta: 'Por que o céu é azul?', semente: 3, ousadia: 0.2 },
+  { nome: 'peso', pergunta: 'O que pesa mais, 1 kg de ferro ou 1 kg de algodão?', semente: 3, ousadia: 0.2 },
 ];
 
 const ia = abrir();

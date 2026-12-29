@@ -43,13 +43,18 @@
     <ol class="fases" id="fases"></ol>
     <p id="narracao" aria-live="off"></p>
     <div class="vao" id="vao"></div>
+    <div class="lentes">
+      <button type="button" id="inteira" disabled>Ver tudo</button>
+      <button type="button" id="longe" title="Afastar" aria-label="Afastar" disabled>−</button>
+      <button type="button" id="perto" title="Aproximar. Também dá com Ctrl e a roda do mouse, ou com dois dedos" aria-label="Aproximar">+</button>
+    </div>
     <aside id="neuronio" hidden></aside>
     <p class="legenda" id="legenda-camadas">O palpite de cada camada</p>
     <div class="camadas" id="camadas"></div>
   </div>
   <div class="placar">
-    <h2>O placar das 32.000 peças</h2>
-    <div class="grade"><canvas id="grade" width="200" height="160" role="img" aria-label="Um ponto para cada peça do vocabulário, mais claro quanto maior a chance"></canvas><i id="alvo" hidden></i></div>
+    <h2>O placar das 49.152 peças</h2>
+    <div class="grade"><canvas id="grade" width="256" height="192" role="img" aria-label="Um ponto para cada peça do vocabulário, mais claro quanto maior a chance"></canvas><i id="alvo" hidden></i></div>
     <ol id="finalistas"></ol>
     <div class="roleta" id="roleta"><div id="fatias"></div><i id="agulha"></i></div>
     <p class="legenda" id="sorteio"></p>
@@ -70,18 +75,18 @@
 
 <section class="ajustes" inert aria-label="Ajustes">
     <fieldset id="velocidades"><legend class="so-leitor">Velocidade</legend></fieldset>
-    <label class="ousadia" for="ousadia">Ousadia <output id="quanta" for="ousadia">0,6</output>
-      <input type="range" id="ousadia" min="0" max="1.5" step="0.1" value="0.6"></label>
+    <label class="ousadia" for="ousadia">Ousadia <output id="quanta" for="ousadia">0,2</output>
+      <input type="range" id="ousadia" min="0" max="1.5" step="0.1" value="0.2"></label>
   <div class="exemplos" id="exemplos"></div>
 </section>
 
 <section class="ideia">
   <h2>Ela não escolhe pesos. A rede inteira trabalha em toda palavra.</h2>
-  <p>Os pesos são os números que o treino deixou prontos. São 162 milhões nesta IA, e nenhum muda enquanto ela responde. O que muda é quais neurônios acendem quando o texto passa por eles.</p>
+  <p>Os pesos são os números que o treino deixou prontos. São 490 milhões nesta IA, e nenhum muda enquanto ela responde. O que muda é quais neurônios acendem quando o texto passa por eles.</p>
   <dl>
-    <div><dt>Peça</dt><dd class="numero">32.000</dd><dd>Um pedaço de texto, às vezes a palavra inteira, às vezes uma sílaba. O nome técnico é token.</dd></div>
-    <div><dt>Neurônio</dt><dd class="numero">36.864</dd><dd>Uma conta que recebe números e devolve um só. Cada ponto da rede lá em cima é um deles.</dd></div>
-    <div><dt>Peso</dt><dd class="numero">162 milhões</dd><dd>A força de cada ligação. Também chamado de parâmetro. É aqui que mora o que ela aprendeu.</dd></div>
+    <div><dt>Peça</dt><dd class="numero">49.152</dd><dd>Um pedaço de texto, às vezes a palavra inteira, às vezes uma sílaba. O nome técnico é token.</dd></div>
+    <div><dt>Neurônio</dt><dd class="numero">86.016</dd><dd>Uma conta que recebe números e devolve um só. Cada ponto da rede lá em cima é um deles.</dd></div>
+    <div><dt>Peso</dt><dd class="numero">490 milhões</dd><dd>A força de cada ligação. Também chamado de parâmetro. É aqui que mora o que ela aprendeu.</dd></div>
     <div><dt>Ativação</dt><dd class="numero">muda sempre</dd><dd>Quanto um neurônio respondeu a este texto, agora. É o brilho que você vê.</dd></div>
   </dl>
 </section>
@@ -102,12 +107,13 @@
   <h2>O que é real nesta tela</h2>
   <ul>
     <li><b>Tudo vem do modelo.</b> Cada brilho, ligação, palpite e porcentagem é uma conta feita por ele. As três respostas de exemplo foram gravadas dele, e as suas são calculadas no seu aparelho. Nada do que você escreve sai daqui.</li>
-    <li><b>A forma é invenção.</b> A IA não tem formato nem lugar. As 12 fatias são as 12 camadas, e a posição de cada ponto dentro da fatia não quer dizer nada.</li>
-    <li><b>Aparece só o mais forte.</b> Todos os 3.072 neurônios de cada camada fazem conta. Acendem os 256 que mais pesaram, e as linhas são as 24 maiores ligações entre eles.</li>
+    <li><b>Toda pergunta leva um recado escondido.</b> Antes do que você escreve vai: “Você é um professor brasileiro. Responda apenas o que foi perguntado, com uma frase curta, simples e correta.” As IAs de conversa também recebem instruções que você não vê.</li>
+    <li><b>A forma é invenção.</b> A IA não tem formato nem lugar. As 28 fatias são as 28 camadas, e a posição de cada ponto dentro da fatia não quer dizer nada.</li>
+    <li><b>Aparece só o mais forte.</b> Todos os 3.072 neurônios de cada camada fazem conta. Acendem os 128 que mais pesaram, e as linhas são as 24 maiores ligações entre eles.</li>
     <li><b>O palpite de cada camada é um truque de pesquisador.</b> É como perguntar “e se parasse aqui?”. Chama-se logit lens, e por dentro ela não escreve nada antes da última.</li>
-    <li><b>Os pesos foram compactados</b> para caber no navegador, de 325 para 91 MB. Isso muda as porcentagens e, às vezes, a palavra que fica na frente.</li>
+    <li><b>Os pesos foram compactados</b> para caber no navegador, de 982 para 276 MB. Isso muda as porcentagens e, às vezes, a palavra que fica na frente.</li>
   </ul>
-  <p>Modelo: <a href="https://huggingface.co/cnmoro/Tucano-160m-Portuguese-Instruct-v2">Tucano 160M, treinado em português</a>, licença Apache 2.0. Ele é pequeno e erra bastante.</p>
+  <p>Modelo: <a href="https://huggingface.co/Polygl0t/Tucano2-qwen-0.5B-Instruct">Tucano 2, de 0,5 bilhão de pesos, treinado em português</a>, licença Apache 2.0. Ele acerta muita coisa simples, mas ainda inventa nomes, datas e pessoas. Confira antes de confiar.</p>
   <p class="autor">Feito por <a href="https://github.com/RicardovSantos">Ricardo Santos</a>. O código é aberto: <a href="https://github.com/RicardovSantos/por-dentro-da-ia">baixe no GitHub</a> para estudar ou rodar no seu computador.</p>
 </section>
 <script type="module" src="app.js"></script>

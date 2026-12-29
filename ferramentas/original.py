@@ -9,22 +9,25 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, PreTrainedTokenizerFast
 
 AQUI = Path(__file__).resolve().parent
 MODELO = AQUI.parent / 'modelo'
+CONVERSA = '<|im_start|>system\nVocê é um professor brasileiro. Responda apenas o que foi perguntado, com uma frase curta, simples e correta.<|im_end|>\n<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n'
 TEXTOS = [
-    '<instruction>Por que o céu é azul?</instruction>',
-    'Olá, tudo bem? Coração  duplo espaço',
-    '<instruction>Conte uma história curta sobre um gato.</instruction>Era uma vez',
+    CONVERSA.format('Por que o céu é azul?'),
+    'Olá, tudo bem? Coração, pão de queijo e açaí',
+    CONVERSA.format('Conte uma história curta sobre um gato.') + 'Era uma vez',
     'ação 😀 é ótima\n1. R$ 45,90 — “teste” 漢字',
     'A capital do Brasil é',
 ]
+# Daqui para a frente são marcas internas, que não são texto.
+N_PECAS = 49109
 NOMES = {
     'norma1': 'input_layernorm', 'norma2': 'post_attention_layernorm',
     'q': 'self_attn.q_proj', 'k': 'self_attn.k_proj', 'v': 'self_attn.v_proj', 'o': 'self_attn.o_proj',
     'porta': 'mlp.gate_proj', 'sobe': 'mlp.up_proj', 'desce': 'mlp.down_proj',
-    'norma': 'model.norm', 'saida': 'lm_head', 'entrada': 'model.embed_tokens',
+    'normaq': 'self_attn.q_norm', 'normak': 'self_attn.k_norm', 'norma': 'model.norm', 'entrada': 'model.embed_tokens',
 }
 
 
@@ -47,16 +50,19 @@ def compactados() -> dict[str, torch.Tensor]:
 
 
 def main() -> None:
-    pecas = AutoTokenizer.from_pretrained(sys.argv[1])
+    pecas = PreTrainedTokenizerFast(tokenizer_file=f'{sys.argv[1]}/tokenizer.json')
     modelo = AutoModelForCausalLM.from_pretrained(sys.argv[1], dtype=torch.float32).eval()
     casos = [{'texto': t, 'ids': pecas(t).input_ids} for t in TEXTOS]
     for qual in ('original', 'compacto'):
         if qual == 'compacto':
-            modelo.load_state_dict(compactados())
+            pesos = compactados()
+            pesos['lm_head.weight'] = pesos['model.embed_tokens.weight']
+            modelo.load_state_dict(pesos)
         for caso in casos:
             with torch.no_grad():
                 notas = modelo(torch.tensor([caso['ids']])).logits[0, -1]
-            notas[[0, 1, 3]] = -torch.inf
+            notas[[0, 1]] = -torch.inf
+            notas[N_PECAS :] = -torch.inf
             melhores = notas.softmax(-1).topk(10)
             caso[qual] = [[i, round(p, 5)] for i, p in zip(melhores.indices.tolist(), melhores.values.tolist())]
     (AQUI / 'original.json').write_text(json.dumps(casos, ensure_ascii=False, separators=(',', ':')))

@@ -1,5 +1,5 @@
 import { Cerebro, corDaCamada } from './cerebro.js';
-import { ANTES, DEPOIS, Pecas, sortear } from './ia.js';
+import { INSTRUCAO, Pecas, sortear } from './ia.js';
 import { abrirPasso } from './trilha.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,32 +13,30 @@ const FASES = [
   { nome: 'Sortear', ate: 1 },
 ];
 const VELOCIDADES = [
-  { nome: 'Aula', ms: 16000 },
-  { nome: 'Normal', ms: 6000 },
+  { nome: 'Aula', ms: 26000 },
+  { nome: 'Normal', ms: 8000 },
   { nome: 'Rápido', ms: 900 },
 ];
 const EXEMPLOS = [
   { nome: 'capital', pergunta: 'Qual é a capital do Brasil?' },
   { nome: 'ceu', pergunta: 'Por que o céu é azul?' },
-  { nome: 'descobriu', pergunta: 'Quem descobriu o Brasil?' },
+  { nome: 'peso', pergunta: 'O que pesa mais, 1 kg de ferro ou 1 kg de algodão?' },
 ];
 const TAMANHOS = [
-  ['Esta aqui', '162 milhões', 0.162],
+  ['Esta aqui', '490 milhões', 0.49],
   ['GPT-2, de 2019', '1,5 bilhão', 1.5],
   ['GPT-3, de 2020', '175 bilhões', 175],
   ['Llama 3.1, de 2024', '405 bilhões', 405],
 ];
 const FILEIRAS = 6;
-const MAIS_LONGA = 90;
+const MAIS_LONGA = 160;
 
 let ficha;
 let pecas;
 let tamanhos;
-let empurra;
 let cerebro;
-let marcas;
 /** O que está na tela: a pergunta, os passos já calculados e em que ponto do passo estamos. */
-let conversa = { pergunta: '', base: [], passos: [], gravada: true, ousadia: 0.6 };
+let conversa = { pergunta: '', base: [], passos: [], gravada: true, ousadia: 0.2 };
 let i = 0;
 let t = 0;
 let tocando = true;
@@ -66,8 +64,9 @@ const numero = (n, casas = 0) => n.toLocaleString('pt-BR', { maximumFractionDigi
 /** Uma peça escrita para gente ler. */
 function nome(id) {
   if (id === ficha.fim) return 'fim da resposta';
+  if (pecas.byte(id) > 127) return 'pedaço de símbolo';
   const texto = pecas.texto(id);
-  const limpo = texto.trim();
+  const limpo = texto.replace(/\p{Cc}/gu, '').trim();
   if (!limpo) return texto.includes('\n') ? 'nova linha' : 'espaço';
   return limpo;
 }
@@ -101,26 +100,37 @@ const faseDe = (x) =>
 const comecoDe = (f) => (f ? FASES[f - 1].ate : 0);
 const dentro = (f) => Math.min(1, Math.max(0, (t - comecoDe(f)) / (FASES[f].ate - comecoDe(f))));
 const passoAtual = () => conversa.passos[i];
-/** Até que camada o pensamento já chegou, de 0 a 12 e um pouco. */
+/** Até que camada o pensamento já chegou, de 0 ao total e um pouco. */
 const frente = () => dentro(1) * (ficha.camadas + 0.6) + (t >= FASES[1].ate ? 1.5 : 0);
 const camadaAgora = () => Math.min(ficha.camadas - 1, Math.floor(dentro(1) * (ficha.camadas + 0.6)));
 
+/** Tocando depressa, a frase fala de uma camada a cada quatro. Senão ela troca antes de dar para ler. */
+const camadaNarrada = () => {
+  const c = camadaAgora();
+  return tocando && velocidade && c < ficha.camadas - 1 ? c - (c % 4) : c;
+};
+
 // O que ela lê
+
+const GRUPOS = ['Antes de tudo', 'A pergunta', 'A resposta dela'];
+const chips = () => [...$('lido').querySelectorAll('.peca')];
 
 function agrupar(ids) {
   const itens = [];
   const n = conversa.base.length;
   const cercada =
-    marcas.antes.every((id, k) => ids[k] === id) &&
-    marcas.depois.every((id, k) => ids[n - marcas.depois.length + k] === id);
+    pecas.antes.every((id, k) => ids[k] === id) &&
+    pecas.depois.every((id, k) => ids[n - pecas.depois.length + k] === id);
   for (let k = 0; k < ids.length; k++) {
+    const grupo = k >= n ? 2 : 1;
     if (cercada && k === 0) {
-      itens.push({ de: 0, ate: marcas.antes.length, marca: 'começo da pergunta' });
-      k = marcas.antes.length - 1;
-    } else if (cercada && k === n - marcas.depois.length) {
-      itens.push({ de: k, ate: n, marca: 'fim da pergunta' });
+      const dica = `Vai antes de toda pergunta: “${INSTRUCAO}”`;
+      itens.push({ grupo: 0, de: 0, ate: pecas.antes.length, marca: 'instrução escondida', dica });
+      k = pecas.antes.length - 1;
+    } else if (cercada && k === n - pecas.depois.length) {
+      itens.push({ grupo, de: k, ate: n, marca: 'fim da pergunta' });
       k = n - 1;
-    } else itens.push({ de: k, ate: k + 1, id: ids[k] });
+    } else itens.push({ grupo, de: k, ate: k + 1, id: ids[k] });
   }
   return itens;
 }
@@ -130,23 +140,24 @@ function mostrarLido() {
   const ids = idsAte(i);
   const itens = agrupar(ids);
   const gruda = (item) => item?.id !== undefined && !/^\s/.test(pecas.texto(item.id));
+  const vizinho = (item, outro) => outro?.grupo === item.grupo && !outro.marca;
+  const feitos = itens.map((item, k) => {
+    const comeca = !gruda(item) || !vizinho(item, itens[k - 1]);
+    const termina = !gruda(itens[k + 1]) || !vizinho(item, itens[k + 1]) || item.marca;
+    const classe = ['peca', comeca && 'comeca', termina && 'termina', item.marca && 'marca'];
+    return criar(
+      'span',
+      { className: classe.filter(Boolean).join(' '), title: item.dica ?? '' },
+      item.marca ?? nome(item.id),
+      criar('small', { textContent: item.marca ? `${item.ate - item.de} peças` : numero(item.id) }),
+    );
+  });
   $('lido').replaceChildren(
-    ...itens.map((item, k) => {
-      const comeca = k === 0 || !gruda(item) || itens[k - 1].marca;
-      const termina = !gruda(itens[k + 1]) || item.marca;
-      const classe = [
-        'peca',
-        comeca && 'comeca',
-        termina && 'termina',
-        item.marca && 'marca',
-        item.de >= conversa.base.length && 'dela',
-      ];
-      return criar(
-        'span',
-        { className: classe.filter(Boolean).join(' ') },
-        item.marca ?? nome(item.id),
-        criar('small', { textContent: item.marca ? `${item.ate - item.de} peças` : numero(item.id) }),
-      );
+    ...GRUPOS.flatMap((nomeDoGrupo, g) => {
+      const dentroDele = feitos.filter((_, k) => itens[k].grupo === g);
+      if (!dentroDele.length) return [];
+      const titulo = criar('h3', { textContent: nomeDoGrupo });
+      return [criar('div', { className: `grupo grupo-${g}` }, titulo, ...dentroDele)];
     }),
   );
   $('lido').scrollTop = $('lido').scrollHeight;
@@ -167,8 +178,10 @@ const idsAte = (k) => [...conversa.base, ...conversa.passos.slice(0, k).map((p) 
 
 // O placar
 
+/** Peças por fileira do quadro. São 256 × 192 pontos, um para cada peça. */
+const GRADE = 256;
 const pincelGrade = $('grade').getContext('2d');
-const imagem = pincelGrade.createImageData(200, 160);
+const imagem = pincelGrade.createImageData(GRADE, 192);
 let gradeFeita = '';
 
 function pintarGrade(passo) {
@@ -178,19 +191,19 @@ function pintarGrade(passo) {
   if (chave === gradeFeita) return;
   gradeFeita = chave;
   const d = imagem.data;
-  const limite = varrido * 200;
+  const limite = varrido * GRADE;
   if (!passo.niveis) {
-    passo.niveis = new Float32Array(32000);
+    passo.niveis = new Float32Array(ficha.pecas);
     for (const [k, id] of passo.placarIds.entries())
       passo.niveis[id] = Math.max(0.04, 1 + Math.log(passo.placar[k] + 1e-9) / 15);
     passo.naFinal = new Set(passo.finalistas.map(([id]) => id));
   }
-  for (let k = 0; k < 32000; k++) {
-    const visto = k % 200 < limite;
+  for (let k = 0; k < ficha.pecas; k++) {
+    const visto = k % GRADE < limite;
     let v = visto ? passo.niveis[k] : 0;
     if (cortado && !passo.naFinal.has(k)) v *= 1 - 0.8 * cortado;
-    const na = visto && Math.abs((k % 200) - limite) < 3 && varrido < 1 ? 0.5 : 0;
-    const base = (k % 200) % 2 === Math.floor(k / 200) % 2 ? 1 : 0.8;
+    const na = visto && Math.abs((k % GRADE) - limite) < 3 && varrido < 1 ? 0.5 : 0;
+    const base = (k % GRADE) % 2 === Math.floor(k / GRADE) % 2 ? 1 : 0.8;
     d[k * 4] = 43 * base + 190 * v ** 2 + 60 * na;
     d[k * 4 + 1] = 39 * base + 200 * v + 120 * na;
     d[k * 4 + 2] = 86 * base + 165 * Math.sqrt(v) + 160 * na;
@@ -225,8 +238,8 @@ function mostrarPlacar() {
   );
   $('fatias').replaceChildren(...passo.finalistas.map(([, p]) => criar('i', { estilo: { width: `${p * 100}%` } })));
   const { escolhida } = passo;
-  $('alvo').style.left = `${(((escolhida % 200) + 0.5) / 200) * 100}%`;
-  $('alvo').style.top = `${((Math.floor(escolhida / 200) + 0.5) / 160) * 100}%`;
+  $('alvo').style.left = `${(((escolhida % GRADE) + 0.5) / GRADE) * 100}%`;
+  $('alvo').style.top = `${((Math.floor(escolhida / GRADE) + 0.5) / 192) * 100}%`;
 }
 
 // As camadas
@@ -236,7 +249,7 @@ function montarCamadas() {
     ...Array.from({ length: ficha.camadas }, (_, c) =>
       criar(
         'button',
-        { type: 'button', onclick: () => virarCamada(c), estilo: { '--cor': corDaCamada(c).join(' ') } },
+        { type: 'button', onclick: () => virarCamada(c), estilo: { '--cor': corDaCamada(c, ficha.camadas).join(' ') } },
         criar('span', { textContent: c + 1 }),
         criar('b'),
       ),
@@ -271,9 +284,10 @@ function virarCamada(c) {
 function mostrarResposta() {
   $('feita').textContent = conversa.pergunta;
   const feitos = conversa.passos.slice(0, i + 1);
+  const textos = pecas.textos(feitos.map((p) => p.escolhida));
   $('resposta').replaceChildren(
     ...feitos.map((p, k) => {
-      const texto = p.escolhida === ficha.fim ? ' ■' : pecas.texto(p.escolhida);
+      const texto = p.escolhida === ficha.fim ? ' ■' : textos[k];
       const b = criar('button', {
         type: 'button',
         textContent: k ? texto : texto.trimStart(),
@@ -292,9 +306,9 @@ function mostrarResposta() {
 function narrar(fase) {
   const passo = passoAtual();
   if (fase === 0)
-    return `Antes de cada palavra, ela leva em conta tudo que veio antes: *${passo.n} peças*, contando a pergunta e o que já escreveu. Ela não vê letras. Cada peça tem um número, e esse número vira uma lista de 768 valores.`;
+    return `Antes de cada palavra, ela leva em conta tudo que veio antes: *${passo.n} peças*, contando a pergunta e o que já escreveu. Ela não vê letras. Cada peça tem um número, e esse número vira uma lista de ${numero(ficha.largura)} valores.`;
   if (fase === 1) {
-    const c = camadaAgora();
+    const c = camadaNarrada();
     if (desligadas.has(c))
       return `*Camada ${c + 1} de ${ficha.camadas}*: desligada por você. O texto passa direto, sem conta nenhuma.`;
     const olhou = passo.olhares[c]
@@ -309,7 +323,7 @@ function narrar(fase) {
       p < 0.05 && !ultima
         ? 'Ainda não tem palpite firme'
         : `${ultima ? 'O palpite final é' : 'Se parasse aqui, escreveria'} *“${nome(id)}”* (${porcento(p)})`;
-    return `*Camada ${c + 1} de ${ficha.camadas}*: ${olhou.length ? `olhou mais para ${olhou.join(' e ')}, e ` : ''}seus 3.072 neurônios fizeram a conta. ${palpite}.`;
+    return `*Camada ${c + 1} de ${ficha.camadas}*: ${olhou.length ? `olhou mais para ${olhou.join(' e ')}, e ` : ''}seus ${numero(ficha.neuronios)} neurônios fizeram a conta. ${palpite}.`;
   }
   const [id, p] = passo.finalistas[0];
   if (fase === 2) {
@@ -320,12 +334,12 @@ function narrar(fase) {
         : o < 1 && o > 0
           ? ' A ousadia abaixo de 1 aumenta a vantagem de quem está na frente.'
           : '';
-    return `As *32.000 peças* que ela conhece ganham nota ao mesmo tempo, mesmo as que não têm nada a ver. As ${passo.finalistas.length === 1 ? 'outras são descartadas e fica só a primeira' : `${passo.finalistas.length} melhores seguem`}. Na frente: *“${nome(id)}”*, com ${porcento(p)}.${efeito}`;
+    return `As *${numero(ficha.pecas)} peças* que ela conhece ganham nota ao mesmo tempo, mesmo as que não têm nada a ver. As ${passo.finalistas.length === 1 ? 'outras são descartadas e fica só a primeira' : `${passo.finalistas.length} melhores seguem`}. Na frente: *“${nome(id)}”*, com ${porcento(p)}.${efeito}`;
   }
   if (passo.trocada)
     return `Você escolheu *“${nome(passo.escolhida)}”* no lugar dela. Agora ela continua como se a ideia fosse dela.`;
   if (passo.escolhida === ficha.fim)
-    return 'Saiu a peça *“fim da resposta”*. Parar também é uma escolha: é só mais uma das 32.000 peças.';
+    return 'Saiu a peça *“fim da resposta”*. Parar também é uma escolha: é só mais uma das peças que ela conhece.';
   const chance = passo.finalistas.find(([k]) => k === passo.escolhida)[1];
   if (passo.finalistas.length === 1)
     return `Com a ousadia em zero não há sorteio: vai sempre a primeira. Ela escreve *“${nome(passo.escolhida)}”* e começa tudo de novo.`;
@@ -360,12 +374,12 @@ function atualizarTextos() {
     b.classList.toggle('agora', fase === 1 && k === c);
   }
   const olhares = fase === 1 ? passo.olhares[c] : null;
-  for (const [k, chip] of [...$('lido').children].entries()) {
+  for (const [k, chip] of chips().entries()) {
     chip.style.setProperty(
       '--luz',
       olhares ? olhares[k] ** 1.5 : fase === 0 && dentro(0) * passo.itens.length > k ? 0.35 : 0,
     );
-    chip.style.setProperty('--cor', `rgb(${corDaCamada(c).join(' ')})`);
+    chip.style.setProperty('--cor', `rgb(${corDaCamada(c, ficha.camadas).join(' ')})`);
   }
   $('finalistas').style.setProperty('--cheio', Math.min(1, Math.max(0, (dentro(2) - 0.55) / 0.35)));
   $('finalistas').style.opacity = dentro(2) > 0.5 ? 1 : 0.25;
@@ -462,7 +476,7 @@ function medir() {
   const empilhado = innerWidth <= 1080;
   const caixa = $('lido').getBoundingClientRect();
   lugares = {
-    chips: [...$('lido').children].map((e) => {
+    chips: chips().map((e) => {
       const r = e.getBoundingClientRect();
       if (r.bottom < caixa.top + 4 || r.top > caixa.bottom - 4) return null;
       return empilhado
@@ -587,6 +601,8 @@ const buscar = async (caminho) => {
   return r;
 };
 
+const megas = () => Math.round(ficha.bytes / 1e6);
+
 /** Os pesos ficam guardados no navegador: na próxima aula não precisa baixar de novo. */
 const gaveta = {
   abrir: () =>
@@ -612,6 +628,13 @@ const gaveta = {
       }
     }),
 };
+
+/** Quem ligou uma versão anterior da IA não precisa carregar os pesos velhos. */
+async function largarAntigos(banco) {
+  const chaves = (await gaveta.usar(banco, 'readonly', (g) => g.getAllKeys())) ?? [];
+  for (const c of chaves)
+    if (!c.startsWith(`${ficha.origem} ${ficha.bytes} `)) await gaveta.usar(banco, 'readwrite', (g) => g.delete(c));
+}
 
 async function baixarParte(parte, aoChegar) {
   const r = await buscar(`modelo/${parte}`);
@@ -664,7 +687,7 @@ async function ligarMesmo() {
     trabalhador.onerror = (e) => errado(new Error(e.message || 'o trabalhador não abriu'));
   });
   const vir = async () => {
-    const total = Math.round(ficha.bytes / 1e6);
+    const total = megas();
     let chegou = 0;
     const contar = (n) => {
       chegou += n;
@@ -673,6 +696,7 @@ async function ligarMesmo() {
     contar(0);
     const { rapido } = await pedir('abrir', { ficha, pecas: pecas.origem, neuronios: pecas.neuronios });
     const banco = await gaveta.abrir();
+    await largarAntigos(banco);
     let em = 0;
     for (const parte of ficha.partes) {
       const chave = `${ficha.origem} ${ficha.bytes} ${parte}`;
@@ -705,7 +729,7 @@ function mostrarLigada() {
   $('ousadia').title = ligada ? '' : 'Ligue a IA para mudar a ousadia';
   $('aviso-testes').textContent = ligada
     ? 'A IA está ligada. Cada teste roda lá em cima.'
-    : 'O primeiro usa uma resposta gravada. Os outros pedem a IA ligada, que baixa 91 MB uma vez só.';
+    : `O primeiro usa uma resposta gravada. Os outros pedem a IA ligada, que baixa ${megas()} MB uma vez só.`;
   for (const b of $('testes').querySelectorAll('button'))
     if (b.dataset.viva) b.textContent = ligada ? 'Fazer' : 'Ligar e fazer';
 }
@@ -818,7 +842,9 @@ async function verGravacao({ nome: qual, pergunta }) {
   mostrarPasso();
   tocar(true);
   if (!ligando)
-    avisar('Você está vendo uma resposta gravada desta IA. Para fazer a sua pergunta, ela baixa 91 MB, uma vez só.');
+    avisar(
+      `Você está vendo uma resposta gravada desta IA. Para fazer a sua pergunta, ela baixa ${megas()} MB, uma vez só.`,
+    );
 }
 
 $('formulario').onsubmit = (e) => {
@@ -833,15 +859,37 @@ function fecharNeuronio() {
   $('neuronio').hidden = true;
 }
 
+let empurra;
+/** As peças que cada neurônio mais ajuda e mais atrapalha: 4 e 4. Só baixa quando alguém abre um neurônio. */
+const buscarEmpurra = () => {
+  empurra ??= buscar('modelo/empurra.bin')
+    .then((r) => r.arrayBuffer())
+    .then((b) => new Uint16Array(b))
+    .catch((e) => {
+      empurra = undefined;
+      throw e;
+    });
+  return empurra;
+};
+
 async function abrirNeuronio(k) {
   selecionado = k;
+  let todas;
+  try {
+    todas = await buscarEmpurra();
+  } catch (e) {
+    console.error(e);
+    selecionado = undefined;
+    return avisar('Não consegui abrir este neurônio. Confira a internet e tente de novo.', true);
+  }
+  if (selecionado !== k) return;
   const camada = Math.floor(k / ficha.neuronios);
   const n = k % ficha.neuronios;
   const passo = passoAtual();
   const por = passo.onde.length / ficha.camadas;
   const em = passo.onde.subarray(camada * por, (camada + 1) * por).indexOf(n);
   const forca = passo.quanto[camada * por + em];
-  const lista = [...empurra.subarray(k * 8, k * 8 + 8)].map((id) => `“${nome(id)}”`);
+  const lista = [...todas.subarray(k * 8, k * 8 + 8)].map((id) => `“${nome(id)}”`);
   const [cima, baixo] = forca >= 0 ? [lista.slice(0, 4), lista.slice(4)] : [lista.slice(4), lista.slice(0, 4)];
   const caixa = $('neuronio');
   caixa.replaceChildren(
@@ -855,9 +903,9 @@ async function abrirNeuronio(k) {
   if (!ligada) return;
   const pesos = await pedir('neuronio', { camada, n });
   if (selecionado !== k) return;
-  const tela = criar('canvas', { width: 96, height: 8 });
+  const tela = criar('canvas', { width: 128, height: 8 });
   const p = tela.getContext('2d');
-  const img = p.createImageData(96, 8);
+  const img = p.createImageData(128, 8);
   const maior = pesos.reduce((m, x) => Math.max(m, Math.abs(x)), 0) || 1;
   for (const [j, w] of pesos.entries()) {
     const f = Math.abs(w) / maior;
@@ -870,39 +918,85 @@ async function abrirNeuronio(k) {
     tela,
     criar('p', {
       className: 'legenda',
-      textContent: 'Os 768 pesos de saída dele. Azul soma, roxo subtrai, escuro quase não conta.',
+      textContent: `Os ${numero(ficha.largura)} pesos de saída dele. Azul soma, roxo subtrai, escuro quase não conta.`,
     }),
   );
 }
 
 {
   const vao = $('vao');
-  let puxando = null;
+  /** Os dedos na tela, ou o mouse. Dois ao mesmo tempo aproximam. */
+  const dedos = new Map();
+  let andou = false;
+  const noPalco = (x, y) => {
+    const palco = $('palco').getBoundingClientRect();
+    return [x - palco.x, y - palco.y];
+  };
+  const mostrarZoom = () => {
+    const perto = cerebro.zoom > 1;
+    vao.classList.toggle('perto', perto);
+    if (!perto && document.activeElement?.matches('#longe, #inteira')) $('perto').focus();
+    $('longe').disabled = $('inteira').disabled = !perto;
+  };
+  const aproximar = (vezes, ...onde) => {
+    cerebro?.aproximar(vezes, ...onde);
+    mostrarZoom();
+  };
+  $('perto').onclick = () => aproximar(1.6);
+  $('longe').onclick = () => aproximar(1 / 1.6);
+  $('inteira').onclick = () => aproximar(0);
+
+  vao.addEventListener(
+    'wheel',
+    (e) => {
+      // A roda sozinha continua rolando a página. A pinça do touchpad chega aqui como Ctrl com a roda.
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      aproximar(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) / 90), ...noPalco(e.clientX, e.clientY));
+    },
+    { passive: false },
+  );
+  vao.ondblclick = (e) => {
+    fecharNeuronio();
+    aproximar(2, ...noPalco(e.clientX, e.clientY));
+  };
+
   vao.onpointerdown = (e) => {
-    puxando = { x: e.clientX, y: e.clientY, giro: [...cerebro.giro], andou: false };
+    if (!dedos.size) andou = false;
+    dedos.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
     vao.setPointerCapture(e.pointerId);
   };
+  const abertura = () => {
+    const [a, b] = [...dedos.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
   vao.onpointermove = (e) => {
-    if (!puxando) return;
-    const dx = e.clientX - puxando.x;
-    const dy = e.clientY - puxando.y;
-    if (Math.hypot(dx, dy) > 6) puxando.andou = true;
-    if (puxando.andou)
-      cerebro.giro = [puxando.giro[0] + dx / 220, Math.max(-1, Math.min(1, puxando.giro[1] + dy / 260))];
+    const dedo = dedos.get(e.pointerId);
+    if (!dedo || !cerebro) return;
+    const antes = dedos.size === 2 && abertura();
+    const dx = e.clientX - dedo.x;
+    const dy = e.clientY - dedo.y;
+    Object.assign(dedo, { x: e.clientX, y: e.clientY });
+    if (antes) {
+      const agora = abertura();
+      andou = true;
+      cerebro.arrastar(agora.x - antes.x, agora.y - antes.y);
+      return aproximar(agora.d / antes.d, ...noPalco(agora.x, agora.y));
+    }
+    if (Math.hypot(e.clientX - dedo.x0, e.clientY - dedo.y0) > 6) andou = true;
+    if (!andou) return;
+    if (cerebro.zoom > 1) cerebro.arrastar(dx, dy);
+    else cerebro.giro = [cerebro.giro[0] + dx / 220, Math.max(-1, Math.min(1, cerebro.giro[1] + dy / 260))];
   };
   vao.onpointerup = (e) => {
-    const { andou } = puxando ?? {};
-    puxando = null;
-    if (andou || !passoAtual()) return;
-    const palco = $('palco').getBoundingClientRect();
-    const k = cerebro.achar(e.clientX - palco.x, e.clientY - palco.y);
+    dedos.delete(e.pointerId);
+    if (andou || dedos.size || !passoAtual()) return;
+    const k = cerebro.achar(...noPalco(e.clientX, e.clientY));
     if (k < 0) return fecharNeuronio();
     tocar(false);
     abrirNeuronio(k);
   };
-  vao.onpointercancel = () => {
-    puxando = null;
-  };
+  vao.onpointercancel = (e) => dedos.delete(e.pointerId);
 }
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') fecharNeuronio();
@@ -925,7 +1019,7 @@ const testar = (pergunta, ousadia, ...semCamadas) => {
 const TESTES = [
   {
     nome: 'Ela erra sem saber que errou',
-    veja: 'Pergunte quem descobriu o Brasil. Ela responde Cristóvão Colombo, em 1517, com a mesma firmeza de quando acerta. A porcentagem mede o que costuma vir depois no texto, não o que é verdade.',
+    veja: 'Pergunte o que pesa mais, 1 kg de ferro ou 1 kg de algodão. Ela responde ferro, com a mesma firmeza de quando acerta. A porcentagem mede o que costuma vir depois no texto, não o que é verdade.',
     fazer: () => verGravacao(EXEMPLOS[2]),
   },
   {
@@ -940,13 +1034,13 @@ const TESTES = [
   },
   {
     nome: 'Tire a primeira camada e ela desaprende a falar',
-    veja: 'Compare com tirar só a última: ela ainda monta frases, mas inventa palavras. O começo organiza o texto para todas as outras camadas.',
-    viva: () => testar('Por que o céu é azul?', 0.6, 1),
+    veja: 'Saem pedaços sem sentido. Depois tire só a última: a frase continua de pé. O começo organiza o texto para todas as outras camadas.',
+    viva: () => testar('Por que o céu é azul?', 0.2, 1),
   },
   {
     nome: 'Troque uma palavra e mude o futuro',
     veja: 'Pause e clique em outra finalista do placar. Ela segue dali como se tivesse escolhido, porque só enxerga o texto, e não quem escreveu.',
-    viva: () => testar('O que é a fotossíntese?', 0.6),
+    viva: () => testar('O que é a fotossíntese?', 0.2),
   },
 ];
 $('testes').append(
@@ -990,8 +1084,6 @@ try {
   pecas.origem = p;
   pecas.neuronios = n;
   tamanhos = Float32Array.from(n.tamanhos);
-  empurra = Uint16Array.from(n.empurra);
-  marcas = { antes: pecas.cortar(ANTES), depois: pecas.cortar(`?${DEPOIS}`).slice(-6) };
   cerebro = new Cerebro($('pontos'), $('fios'), { ...f, parado });
   montarCamadas();
   const arrumar = () => {

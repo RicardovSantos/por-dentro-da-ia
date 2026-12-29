@@ -1,4 +1,4 @@
-"""Baixa o modelo Tucano em português e grava em `modelo/` a versão compacta que a página usa.
+"""Baixa o modelo Tucano 2 em português e grava em `modelo/` a versão compacta que a página usa.
 
 Uso: pip install torch safetensors numpy && python ferramentas/converter.py [pasta-do-modelo-original]
 
@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from safetensors import safe_open
 
-ORIGEM = 'cnmoro/Tucano-160m-Portuguese-Instruct-v2'
+ORIGEM = 'Polygl0t/Tucano2-qwen-0.5B-Instruct'
 AQUI = Path(__file__).resolve().parent.parent
 SAIDA = AQUI / 'modelo'
 GRUPO = 32
@@ -54,6 +54,33 @@ def compactar(w: torch.Tensor) -> tuple[bytes, bytes]:
     return (q[:, :16] | (q[:, 16:] << 4)).tobytes(), escala.tobytes()
 
 
+def descompactar(dados: bytes, t: dict) -> torch.Tensor:
+    n = int(np.prod(t['forma']))
+    b = np.frombuffer(dados, np.uint8, n // 2, t['em']).reshape(-1, 16)
+    q = np.concatenate([b & 15, b >> 4], 1).astype(np.float32) - 8
+    escalas = np.frombuffer(dados, '<f2', n // GRUPO, t['escalas']).astype(np.float32)
+    return torch.from_numpy((q * escalas[:, None]).reshape(t['forma']))
+
+
+def medir_neuronios(dados: bytes, tensores: dict, camadas: int, reais: int) -> None:
+    """O tamanho de cada neurônio e as peças que ele mais empurra no placar, com os mesmos pesos que a página usa."""
+    norma = torch.from_numpy(np.frombuffer(dados, '<f4', tensores['norma']['forma'][0], tensores['norma']['em']).copy())
+    # Só as peças que são texto: as duas primeiras e as do fim da lista são marcas internas.
+    saida = descompactar(dados, tensores['entrada'])[:reais] * norma
+    saida -= saida.mean(0)
+    saida[:2] = 0
+    tamanhos, empurra = [], []
+    for c in range(camadas):
+        desce = descompactar(dados, tensores[f'{c}.desce'])
+        tamanhos.append(desce.norm(dim=0).numpy())
+        efeito = saida @ desce
+        empurra.append(torch.cat([efeito.topk(4, 0).indices, (-efeito).topk(4, 0).indices]).T.numpy().astype('<u2'))
+    neuronios = {'tamanhos': [float(f'{x:.5g}') for x in np.concatenate(tamanhos)]}
+    (SAIDA / 'neuronios.json').write_text(json.dumps(neuronios, separators=(',', ':')))
+    # À parte, porque só é preciso quando alguém abre um neurônio.
+    (SAIDA / 'empurra.bin').write_bytes(np.concatenate(empurra).tobytes())
+
+
 def main() -> None:
     original = pasta_original()
     SAIDA.mkdir(exist_ok=True)
@@ -73,12 +100,16 @@ def main() -> None:
             (f'{c}.k', base + 'self_attn.k_proj.weight'),
             (f'{c}.v', base + 'self_attn.v_proj.weight'),
             (f'{c}.o', base + 'self_attn.o_proj.weight'),
+            (f'{c}.normaq', base + 'self_attn.q_norm.weight'),
+            (f'{c}.normak', base + 'self_attn.k_norm.weight'),
             (f'{c}.norma2', base + 'post_attention_layernorm.weight'),
             (f'{c}.porta', base + 'mlp.gate_proj.weight'),
             (f'{c}.sobe', base + 'mlp.up_proj.weight'),
             (f'{c}.desce', base + 'mlp.down_proj.weight'),
         ]
-    nomes += [('norma', 'model.norm.weight'), ('saida', 'lm_head.weight'), ('entrada', 'model.embed_tokens.weight')]
+    # A mesma tabela traduz peça em números na entrada e números em nota na saída.
+    assert config['tie_word_embeddings']
+    nomes += [('norma', 'model.norm.weight'), ('entrada', 'model.embed_tokens.weight')]
 
     dados = bytearray()
     tensores = {}
@@ -100,34 +131,17 @@ def main() -> None:
         (SAIDA / parte).write_bytes(dados[i : i + PEDACO])
         partes.append(parte)
 
-    # O que cada neurônio faz com o placar: as peças que ele mais empurra para cima e para baixo.
-    saida = ler('lm_head.weight') * ler('model.norm.weight')
-    saida = saida - saida.mean(0)
-    tamanhos, empurra = [], []
-    for c in range(camadas):
-        desce = ler(f'model.layers.{c}.mlp.down_proj.weight')
-        tamanhos.append(desce.norm(dim=0).numpy().astype('<f4'))
-        efeito = saida @ desce
-        empurra.append(torch.cat([efeito.topk(4, 0).indices, (-efeito).topk(4, 0).indices]).T.numpy().astype('<u2'))
-    # Em texto, e não em binário: assim esta parte abre em qualquer hospedagem, e as respostas gravadas dependem dela.
-    neuronios = {
-        'tamanhos': [float(f'{x:.4g}') for x in np.concatenate(tamanhos)],
-        'empurra': np.concatenate(empurra).reshape(-1).tolist(),
-    }
-    (SAIDA / 'neuronios.json').write_text(json.dumps(neuronios, separators=(',', ':')))
-
     t = json.loads((original / 'tokenizer.json').read_text())['model']
     pecas = [p for p, _ in sorted(t['vocab'].items(), key=lambda x: x[1])]
-    cortes = [0] * len(pecas)
-    anterior = -1
-    for esquerda, direita in (m if isinstance(m, list) else m.split(' ') for m in t['merges']):
-        i = t['vocab'][esquerda + direita]
-        # A ordem das junções é a ordem das peças, então basta guardar onde cada peça foi colada.
-        assert i > anterior
-        anterior = i
-        cortes[i] = len(esquerda.encode('utf-16-le')) // 2
-    (SAIDA / 'pecas.json').write_text(json.dumps({'pecas': pecas, 'cortes': cortes}, ensure_ascii=False, separators=(',', ':')))
+    # A ordem das junções é a ordem das peças prontas e, entre os jeitos de montar a mesma, o de começo mais longo.
+    # Com isso a página não precisa da lista de junções.
+    juncoes = [m if isinstance(m, list) else m.split(' ') for m in t['merges']]
+    ordem = [(t['vocab'][a + b], -len(a)) for a, b in juncoes]
+    assert ordem == sorted(ordem)
+    (SAIDA / 'pecas.json').write_text(json.dumps(pecas, ensure_ascii=False, separators=(',', ':')))
+    medir_neuronios(bytes(dados), tensores, camadas, len(pecas))
 
+    parametros = config.get('rope_parameters') or config
     ficha = {
         'origem': ORIGEM,
         'licenca': 'Apache-2.0',
@@ -135,11 +149,12 @@ def main() -> None:
         'camadas': camadas,
         'largura': config['hidden_size'],
         'cabecas': config['num_attention_heads'],
+        'guardadas': config['num_key_value_heads'],
+        'cabeca': config['head_dim'],
         'neuronios': config['intermediate_size'],
         'pecas': config['vocab_size'],
         'eps': config['rms_norm_eps'],
-        'teta': config['rope_theta'],
-        'fator': (config.get('rope_scaling') or {}).get('factor', 1),
+        'teta': parametros['rope_theta'],
         'fim': config['eos_token_id'],
         'grupo': GRUPO,
         'bytes': len(dados),

@@ -4,7 +4,7 @@ import { NUCLEO } from './nucleo.js';
 /** Quantas peças cabem em uma conversa. */
 export const LIMITE = 384;
 /** Quantos neurônios de cada camada a tela acende por palavra. */
-export const ACESOS = 256;
+export const ACESOS = 128;
 /** Quantas ligações entre uma camada e a próxima a tela desenha. */
 export const LIGACOES = 24;
 /** Quantas peças do placar vão com a nota exata para a tela. */
@@ -12,10 +12,13 @@ export const PLACAR = 2000;
 /** Só as mais bem colocadas entram no sorteio. */
 export const FINALISTAS = 40;
 /** Desconto na nota do que já foi escrito, para a IA não ficar repetindo. */
-const REPETIDA = 1.15;
+const REPETIDA = 1.1;
 const GRUPO = 32;
-export const ANTES = '<instruction>';
-export const DEPOIS = '</instruction>';
+/** Quantas peças de pergunta cabem, sobrando espaço para a resposta. */
+const PERGUNTA = 180;
+/** O recado que vai antes de toda pergunta. Com ele as respostas saem curtas e com menos invenção. */
+export const INSTRUCAO =
+  'Você é um professor brasileiro. Responda apenas o que foi perguntado, com uma frase curta, simples e correta.';
 
 const meioParaReal = (() => {
   const tabela = new Float32Array(65536);
@@ -30,36 +33,73 @@ const meioParaReal = (() => {
 
 /** Corta o texto nas peças que o modelo conhece, sempre juntando primeiro os pares mais comuns. */
 export class Pecas {
-  constructor({ pecas, cortes }) {
+  constructor(pecas) {
     this.pecas = pecas;
-    this.cortes = cortes;
     this.numero = new Map(pecas.map((p, i) => [p, i]));
+    this.primeiroByte = this.numero.get('<0x00>');
+    // O começo e o fim da pergunta, do jeito que ela viu no treino.
+    const marca = (nome) => this.numero.get(nome);
+    const linha = this.primeiroByte + 10;
+    this.antes = [
+      ...[
+        marca('<|im_start|>'),
+        ...this.cortar('system'),
+        linha,
+        ...this.cortar(INSTRUCAO),
+        marca('<|im_end|>'),
+        linha,
+      ],
+      ...[marca('<|im_start|>'), ...this.cortar('user'), linha],
+    ];
+    this.depois = [marca('<|im_end|>'), linha, marca('<|im_start|>'), ...this.cortar('assistant'), linha];
   }
 
   cortar(texto) {
     const partes = [];
-    for (const letra of `▁${texto.replaceAll(' ', '▁')}`) {
+    for (const letra of texto.replaceAll(' ', '▁')) {
       if (this.numero.has(letra)) partes.push(letra);
-      // Letra que o modelo nunca viu fica de fora, como no programa original.
+      // Letra que ela não conhece vai em bytes, os números que o computador usa para guardar o texto.
+      else for (const b of new TextEncoder().encode(letra)) partes.push(this.primeiroByte + b);
     }
     for (;;) {
       let melhor = Number.POSITIVE_INFINITY;
       for (let i = 0; i + 1 < partes.length; i++) melhor = Math.min(melhor, this.juncao(partes[i], partes[i + 1]));
       if (melhor === Number.POSITIVE_INFINITY) break;
       for (let i = 0; i + 1 < partes.length; i++)
-        if (this.juncao(partes[i], partes[i + 1]) === melhor) partes.splice(i, 2, this.pecas[melhor]);
+        if (this.juncao(partes[i], partes[i + 1]) === melhor) partes.splice(i, 2, partes[i] + partes[i + 1]);
     }
-    return partes.map((p) => this.numero.get(p));
+    return partes.map((p) => (typeof p === 'number' ? p : this.numero.get(p)));
   }
 
+  /** A vez desta junção: primeiro as peças mais comuns e, na mesma peça, a de começo mais longo. */
   juncao(a, b) {
+    if (typeof a === 'number' || typeof b === 'number') return Number.POSITIVE_INFINITY;
     const i = this.numero.get(a + b);
-    return i !== undefined && this.cortes[i] === a.length ? i : Number.POSITIVE_INFINITY;
+    return i === undefined ? Number.POSITIVE_INFINITY : i * 1000 - a.length;
+  }
+
+  /** O byte que esta peça guarda, quando ela é só um pedaço de letra ou de emoji. */
+  byte(id) {
+    const b = id - this.primeiroByte;
+    return b >= 0 && b < 256 ? b : -1;
   }
 
   /** O texto de uma peça, com o espaço de antes quando ela começa uma palavra. */
   texto(id) {
+    const b = this.byte(id);
+    if (b >= 0) return b < 128 ? String.fromCharCode(b) : '';
     return (this.pecas[id] ?? '').replaceAll('▁', ' ');
+  }
+
+  /** O texto de várias peças, uma a uma. Um emoji feito de vários bytes sai inteiro na última. */
+  textos(ids) {
+    let leitor = new TextDecoder();
+    return ids.map((id) => {
+      const b = this.byte(id);
+      if (b >= 0) return leitor.decode(Uint8Array.of(b), { stream: true });
+      leitor = new TextDecoder();
+      return this.texto(id);
+    });
   }
 }
 
@@ -142,6 +182,7 @@ export class IA {
   constructor(ficha, pecas, neuronios, { lento = false } = {}) {
     this.f = ficha;
     this.pecas = new Pecas(pecas);
+    this.cabecaK = ficha.guardadas * ficha.cabeca;
     /** O tamanho da saída de cada neurônio: com ele dá para comparar um com o outro. */
     this.tamanhos = Float32Array.from(neuronios.tamanhos);
     this.preparar(lento);
@@ -153,7 +194,7 @@ export class IA {
     const { f } = this;
     const matrizes = Object.values(f.tensores).filter((t) => t.escalas !== undefined);
     const escalas = matrizes.reduce((s, t) => s + (t.forma[0] * t.forma[1]) / GRUPO, 0);
-    const rascunho = (f.pecas + 8 * f.neuronios) * 4;
+    const rascunho = (f.pecas + 16 * f.neuronios) * 4;
     const precisa = 65536 * 2 + f.bytes + escalas * 4 + rascunho;
     this.rapido = false;
     if (!lento) {
@@ -191,14 +232,15 @@ export class IA {
     this.h = real(f.neuronios);
     this.hq = reservar(f.neuronios * 2);
     this.he = real(f.neuronios / GRUPO);
-    this.y = { q: real(f.largura), k: real(f.largura), v: real(f.largura), s: real(f.largura) };
+    const inteira = f.cabecas * f.cabeca;
+    this.y = { q: real(inteira), k: real(this.cabecaK), v: real(this.cabecaK), s: real(f.largura) };
     this.porta = real(f.neuronios);
     this.sobe = real(f.neuronios);
     this.notas = real(f.pecas);
-    this.guardaK = new Float32Array(f.camadas * LIMITE * f.largura);
-    this.guardaV = new Float32Array(f.camadas * LIMITE * f.largura);
-    const meia = f.largura / f.cabecas / 2;
-    this.giros = Float64Array.from({ length: meia }, (_, i) => 1 / f.teta ** (i / meia) / f.fator);
+    this.guardaK = new Float32Array(f.camadas * LIMITE * this.cabecaK);
+    this.guardaV = new Float32Array(f.camadas * LIMITE * this.cabecaK);
+    const meia = f.cabeca / 2;
+    this.giros = Float64Array.from({ length: meia }, (_, i) => 1 / f.teta ** (i / meia));
   }
 
   /** Guarda um pedaço do arquivo de pesos no lugar dele. */
@@ -264,6 +306,25 @@ export class IA {
     for (let i = 0; i < x.length; i++) h[i] = x[i] * r * n[i];
   }
 
+  /** Acerta o tamanho de cada cabeça e gira os números dela conforme a posição da peça no texto. */
+  situarNoTexto(t, norma, pos) {
+    const D = this.f.cabeca;
+    const n = this.onde[norma].v;
+    for (let a = 0; a < t.length; a += D) {
+      let s = 0;
+      for (let i = 0; i < D; i++) s += t[a + i] ** 2;
+      const r = 1 / Math.sqrt(s / D + this.f.eps);
+      for (let i = 0; i < D; i++) t[a + i] *= r * n[i];
+      for (let i = 0; i < D / 2; i++) {
+        const cos = Math.cos(pos * this.giros[i]);
+        const sen = Math.sin(pos * this.giros[i]);
+        const [x, y] = [t[a + i], t[a + i + D / 2]];
+        t[a + i] = x * cos - y * sen;
+        t[a + i + D / 2] = y * cos + x * sen;
+      }
+    }
+  }
+
   arredondar(n) {
     this.nucleo.arredondar(this.h.p, this.hq, this.he.p, n);
   }
@@ -277,17 +338,20 @@ export class IA {
   notasDe(x) {
     this.normalizar(x, 'norma');
     this.arredondar(this.f.largura);
-    const n = this.vezes('saida', this.notas);
+    const n = this.vezes('entrada', this.notas);
     // Marcas internas do modelo, que não são texto.
-    n[0] = n[1] = n[3] = Number.NEGATIVE_INFINITY;
+    n[0] = n[1] = Number.NEGATIVE_INFINITY;
+    n.fill(Number.NEGATIVE_INFINITY, this.pecas.pecas.length);
     return n;
   }
 
   /** Passa uma peça pelas camadas. Com `ver`, anota tudo que aconteceu lá dentro. */
   passar(id, ver) {
     const { f } = this;
-    const { largura: L, cabecas: C, neuronios: N } = f;
-    const D = L / C;
+    const { largura: L, cabecas: C, neuronios: N, cabeca: D } = f;
+    const { cabecaK: K } = this;
+    /** Quantas cabeças da pergunta usam a mesma cabeça guardada. */
+    const juntas = C / f.guardadas;
     const pos = this.lidas++;
     const x = this.linha('entrada', id);
     const visto = ver && {
@@ -303,37 +367,31 @@ export class IA {
         const q = this.vezes(`${c}.q`, this.y.q);
         const k = this.vezes(`${c}.k`, this.y.k);
         const v = this.vezes(`${c}.v`, this.y.v);
-        for (let a = 0; a < L; a += D)
-          for (let i = 0; i < D / 2; i++) {
-            const cos = Math.cos(pos * this.giros[i]);
-            const sen = Math.sin(pos * this.giros[i]);
-            for (const t of [q, k]) {
-              const [r, s] = [t[a + i], t[a + i + D / 2]];
-              t[a + i] = r * cos - s * sen;
-              t[a + i + D / 2] = s * cos + r * sen;
-            }
-          }
-        const base = c * LIMITE * L;
-        this.guardaK.set(k, base + pos * L);
-        this.guardaV.set(v, base + pos * L);
+        this.situarNoTexto(q, `${c}.normaq`, pos);
+        this.situarNoTexto(k, `${c}.normak`, pos);
+        const base = c * LIMITE * K;
+        this.guardaK.set(k, base + pos * K);
+        this.guardaV.set(v, base + pos * K);
         const h = this.h.v;
-        h.fill(0, 0, L);
+        h.fill(0, 0, C * D);
         const notas = new Float32Array(pos + 1);
-        for (let a = 0; a < L; a += D) {
+        for (let j = 0; j < C; j++) {
+          const a = j * D;
+          const g = base + Math.floor(j / juntas) * D;
           for (let t = 0; t <= pos; t++) {
             let s = 0;
-            const o = base + t * L + a;
+            const o = g + t * K;
             for (let i = 0; i < D; i++) s += q[a + i] * this.guardaK[o + i];
             notas[t] = s / Math.sqrt(D);
           }
           const p = chances(notas);
           for (let t = 0; t <= pos; t++) {
-            const o = base + t * L + a;
+            const o = g + t * K;
             for (let i = 0; i < D; i++) h[a + i] += p[t] * this.guardaV[o + i];
             if (visto) visto.atencao[c * (pos + 1) + t] += p[t] / C;
           }
         }
-        this.arredondar(L);
+        this.arredondar(C * D);
         const s = this.vezes(`${c}.o`, this.y.s);
         for (let i = 0; i < L; i++) x[i] += s[i];
 
@@ -470,7 +528,9 @@ export class IA {
 
   /** O que a IA lê antes de responder: a pergunta entre as duas marcas que ela aprendeu no treino. */
   perguntar(texto) {
-    this.situar(this.pecas.cortar(ANTES + texto.trim() + DEPOIS), 0);
+    const { antes, depois } = this.pecas;
+    const pergunta = this.pecas.cortar(texto.trim().replace(/\s+/g, ' ')).slice(0, PERGUNTA);
+    this.situar([...antes, ...pergunta, ...depois], 0);
     return this.ids;
   }
 }

@@ -14,7 +14,9 @@ const ia = abrir();
 const lenta = abrir({ lento: true });
 conferir(ia.rapido && !lenta.rapido, 'os dois modos abrem');
 for (const { texto, ids, original, compacto } of casos) {
-  conferir(ia.pecas.cortar(texto).join() === ids.join(), `corta igual: ${JSON.stringify(texto)}`);
+  const [, pergunta, resposta] = texto.match(/<\|im_start\|>user\n(.*)<\|im_end\|>\n.*\n(.*)$/) ?? [];
+  const cortado = pergunta ? [...ia.perguntar(pergunta), ...ia.pecas.cortar(resposta)] : ia.pecas.cortar(texto);
+  conferir(cortado.join() === ids.join(), `corta igual: ${JSON.stringify(pergunta ?? texto)}`);
   ia.recomecar();
   ia.situar(ids, 0);
   const { placarIds, placar } = ia.pensar(1);

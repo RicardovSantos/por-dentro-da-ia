@@ -190,29 +190,57 @@ button.principal:hover:not(:disabled) {
 }
 
 #lido {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: 5px 0;
+  display: grid;
+  align-content: start;
+  gap: 10px;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--fio) transparent;
 }
 
+.grupo {
+  --fundo: #232048;
+  --tinta: var(--nevoa);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 0;
+  padding: 0 0 2px 12px;
+  border-left: 3px solid var(--tinta);
+}
+
+.grupo h3 {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--tinta);
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+/* A pergunta em roxo, a resposta em azul: as mesmas cores do começo e do fim da rede. */
+.grupo-1 {
+  --fundo: #3b2378;
+  --tinta: #c3a6ff;
+}
+
+.grupo-2 {
+  --fundo: #124a68;
+  --tinta: #7fdcff;
+}
+
 .peca {
   --luz: 0;
   padding: 3px 6px 4px;
-  background: color-mix(in srgb, var(--cor, var(--azul)) calc(var(--luz) * 75%), #232048);
+  background: color-mix(in srgb, var(--cor, var(--azul)) calc(var(--luz) * 75%), var(--fundo));
   line-height: 1.25;
   white-space: pre;
 }
 
 .peca.comeca {
-  margin-left: 5px;
   border-radius: 6px 0 0 6px;
 }
 
 .peca.termina {
+  margin-right: 5px;
   border-radius: 0 6px 6px 0;
 }
 
@@ -223,10 +251,6 @@ button.principal:hover:not(:disabled) {
 .peca.marca {
   color: var(--nevoa);
   font-size: 13px;
-}
-
-.peca.dela {
-  box-shadow: inset 0 -2px var(--azul);
 }
 
 .peca small {
@@ -292,9 +316,42 @@ button.principal:hover:not(:disabled) {
   cursor: grabbing;
 }
 
+/* De perto, arrastar move a rede em vez de rolar a página. */
+.vao.perto {
+  cursor: move;
+  touch-action: none;
+}
+
+.lentes {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+  height: 0;
+}
+
+.lentes button {
+  position: relative;
+  z-index: 1;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  background: rgb(35 32 72 / 0.85);
+  font-size: 20px;
+  transform: translateY(-100%);
+}
+
+.lentes #inteira {
+  font-size: 15px;
+}
+
+.lentes button:disabled {
+  visibility: hidden;
+}
+
 .camadas {
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: repeat(14, minmax(0, 1fr));
   gap: 4px;
   margin-top: 6px;
 }
@@ -305,8 +362,8 @@ button.principal:hover:not(:disabled) {
   display: grid;
   gap: 2px;
   overflow: hidden;
-  min-height: 56px;
-  padding: 6px 2px 8px;
+  min-height: 44px;
+  padding: 3px 2px 4px;
   border-radius: 7px;
   background: #232048;
   color: var(--giz);
@@ -817,7 +874,7 @@ button.principal:hover:not(:disabled) {
   }
 
   .camadas {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
   }
 
   #neuronio {
@@ -855,7 +912,7 @@ button.principal:hover:not(:disabled) {
   }
 
   .palco {
-    height: max(400px, calc(100svh - 156px));
+    height: max(400px, calc(100svh - 182px));
     padding-block: 12px 10px;
   }
 
@@ -867,8 +924,8 @@ button.principal:hover:not(:disabled) {
   }
 
   .camadas button {
-    min-height: 48px;
-    padding-block: 4px 5px;
+    min-height: 38px;
+    padding-block: 1px 2px;
   }
 
   .grade {

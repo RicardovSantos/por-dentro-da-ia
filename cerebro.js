@@ -1,9 +1,9 @@
-// O desenho da rede: 36.864 pontos, um por neurônio de verdade, em 12 fatias. Os pontos vão pela placa de vídeo;
+// O desenho da rede: 86.016 pontos, um por neurônio de verdade, em 28 fatias. Os pontos vão pela placa de vídeo;
 // as ligações vão por cima, em uma tela comum.
 
 const PONTOS_VS = `
 attribute vec3 lugar; attribute float camada; attribute float antes; attribute float agora;
-uniform vec2 giro; uniform vec4 quadro; uniform float frente; uniform float dpr; uniform vec2 tela; uniform float resto;
+uniform vec2 giro; uniform vec4 quadro; uniform float frente; uniform float dpr; uniform vec2 tela; uniform float resto; uniform float fatias;
 varying float luz; varying float qual;
 void main() {
   float cy = cos(giro.x), sy = sin(giro.x), cx = cos(giro.y), sx = sin(giro.y);
@@ -15,7 +15,7 @@ void main() {
   float passou = clamp(frente - camada, 0.0, 1.0);
   float pico = passou * (1.0 - smoothstep(1.0, 2.6, frente - camada));
   luz = mix(antes * resto, agora * (0.62 + 0.38 * pico), passou);
-  qual = camada / 11.0;
+  qual = camada / (fatias - 1.0);
   gl_PointSize = dpr * e * quadro.w * (1.5 + 12.0 * luz);
 }`;
 const PONTOS_FS = `
@@ -31,10 +31,13 @@ void main() {
   gl_FragColor = vec4(cor * a, a);
 }`;
 
+/** Até quantas vezes dá para aproximar. */
+const PERTO = 12;
+
 const OURO = Math.PI * (3 - Math.sqrt(5));
 
 /** A cor de cada camada, a mesma dos pontos: do roxo da Eneven ao ciano. */
-export function corDaCamada(c, camadas = 12) {
+export function corDaCamada(c, camadas) {
   const [a, b, t] = c < camadas / 2 ? [[138, 69, 255], [92, 122, 255], 0] : [[92, 122, 255], [33, 189, 242], 1];
   const k = (c / (camadas - 1)) * 2 - t;
   return a.map((x, i) => Math.round(x + (b[i] - x) * k));
@@ -50,7 +53,9 @@ export class Cerebro {
     this.parado = parado;
     this.total = camadas * neuronios;
     this.giro = [0.36, 0.14];
-    this.puxado = 0;
+    this.zoom = 1;
+    /** Quanto o centro da rede saiu do lugar, em pontos da tela. */
+    this.desvio = [0, 0];
     this.frente = 0;
     this.agora = new Float32Array(this.total);
     this.antes = new Float32Array(this.total);
@@ -114,7 +119,10 @@ export class Cerebro {
     this.listaAntes = lista('antes', this.antes, 1);
     this.listaAgora = lista('agora', this.agora, 1);
     this.u = Object.fromEntries(
-      ['giro', 'quadro', 'frente', 'dpr', 'tela', 'resto'].map((n) => [n, gl.getUniformLocation(programa, n)]),
+      ['giro', 'quadro', 'frente', 'dpr', 'tela', 'resto', 'fatias'].map((n) => [
+        n,
+        gl.getUniformLocation(programa, n),
+      ]),
     );
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -163,8 +171,32 @@ export class Cerebro {
       t.width = Math.round(tela.width * this.dpr);
       t.height = Math.round(tela.height * this.dpr);
     }
-    this.centro = [area.x + area.width / 2, area.y + area.height / 2];
-    this.escala = Math.min(area.width / 3.9, area.height / 2.3);
+    this.area = area;
+    this.enquadrar();
+  }
+
+  enquadrar() {
+    const { area, zoom, desvio } = this;
+    this.escala = Math.min(area.width / 3.9, area.height / 2.3) * zoom;
+    // Nunca deixa a rede fugir inteira da tela.
+    const folga = [(this.escala * 3.9 - this.escala * 0.6) / 2, (this.escala * 2.3 - this.escala * 0.4) / 2];
+    this.desvio = desvio.map((d, k) => (zoom === 1 ? 0 : Math.max(-folga[k], Math.min(folga[k], d))));
+    this.centro = [area.x + area.width / 2 + this.desvio[0], area.y + area.height / 2 + this.desvio[1]];
+  }
+
+  /** Aproxima ou afasta sem tirar do lugar o ponto que está em (x, y). Sem ponto, vale o meio. */
+  aproximar(vezes, x = this.area.x + this.area.width / 2, y = this.area.y + this.area.height / 2) {
+    const novo = Math.max(1, Math.min(PERTO, this.zoom * vezes));
+    const k = novo / this.zoom;
+    const meio = [this.area.x + this.area.width / 2, this.area.y + this.area.height / 2];
+    this.desvio = [x, y].map((p, i) => p + (this.centro[i] - p) * k - meio[i]);
+    this.zoom = novo < 1.02 ? 1 : novo;
+    this.enquadrar();
+  }
+
+  arrastar(dx, dy) {
+    this.desvio = [this.desvio[0] + dx, this.desvio[1] + dy];
+    this.enquadrar();
   }
 
   /** Onde um neurônio aparece na tela agora: a mesma conta da placa de vídeo. */
@@ -180,25 +212,33 @@ export class Cerebro {
 
   desenhar(tempo, { frente, atencao, saidas, escolhido }) {
     if (!this.tela) return;
-    const balanco = this.parado ? 0 : Math.sin(tempo / 5200) * 0.2;
+    const balanco = this.parado ? 0 : (Math.sin(tempo / 5200) * 0.2) / this.zoom ** 2;
     this.giroAgora = [this.giro[0] + balanco, this.giro[1]];
     this.frente = frente;
     const { gl, u, dpr, pincel: p } = this;
     if (gl) {
       gl.viewport(0, 0, this.pontos.width, this.pontos.height);
       gl.clearColor(0, 0, 0, 0);
+      gl.disable(gl.SCISSOR_TEST);
       gl.clear(gl.COLOR_BUFFER_BIT);
+      if (this.zoom > 1) {
+        // De perto, a rede passa da borda. Corta para não cobrir o texto dos lados.
+        const { x, y, width, height } = this.area;
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(x * dpr, (this.tela.height - y - height) * dpr, width * dpr, height * dpr);
+      }
       gl.uniform2f(u.giro, this.giroAgora[0], this.giroAgora[1]);
       gl.uniform4f(
         u.quadro,
         this.centro[0],
         this.centro[1],
         this.escala,
-        Math.max(0.62, Math.min(1.15, this.escala / 200)),
+        Math.max(0.62, Math.min(1.15, this.escala / this.zoom / 200)) * Math.sqrt(this.zoom),
       );
       gl.uniform1f(u.frente, frente);
       gl.uniform1f(u.dpr, dpr);
       gl.uniform1f(u.resto, 0.45);
+      gl.uniform1f(u.fatias, this.camadas);
       gl.uniform2f(u.tela, this.tela.width, this.tela.height);
       gl.drawArrays(gl.POINTS, 0, this.total);
     }
@@ -206,9 +246,16 @@ export class Cerebro {
     p.clearRect(0, 0, this.tela.width, this.tela.height);
     p.globalCompositeOperation = 'lighter';
     p.lineCap = 'round';
+    p.save();
+    if (this.zoom > 1) {
+      p.beginPath();
+      p.rect(this.area.x, this.area.y, this.area.width, this.area.height);
+      p.clip();
+    }
     this.fiosDeDentro(p, frente);
-    this.fiosDeFora(p, atencao, saidas);
     if (escolhido !== undefined) this.marcar(p, escolhido);
+    p.restore();
+    this.fiosDeFora(p, atencao, saidas);
     p.globalCompositeOperation = 'source-over';
   }
 
@@ -265,9 +312,17 @@ export class Cerebro {
     }
   }
 
+  noVao(x, y) {
+    const { area } = this;
+    return x > area.x && x < area.x + area.width && y > area.y && y < area.y + area.height;
+  }
+
   meioDaCamada(c) {
     // O primeiro ponto de cada fatia nasce no centro dela.
-    return this.projetar(c * this.neuronios);
+    const [x, y] = this.projetar(c * this.neuronios);
+    if (this.zoom === 1) return [x, y];
+    const { area } = this;
+    return [Math.max(area.x, Math.min(area.x + area.width, x)), Math.max(area.y, Math.min(area.y + area.height, y))];
   }
 
   marcar(p, i) {
@@ -286,6 +341,7 @@ export class Cerebro {
     for (let i = 0; i < this.total; i++) {
       if (this.agora[i] < 0.12 || this.camadaDe[i] >= this.frente) continue;
       const [a, b] = this.projetar(i);
+      if (this.zoom > 1 && !this.noVao(a, b)) continue;
       // Entre dois quase no mesmo lugar, vale o mais aceso.
       const d = ((a - x) ** 2 + (b - y) ** 2) / (0.3 + this.agora[i]);
       if (d < menor) [menor, melhor] = [d, i];
