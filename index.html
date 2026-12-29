@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Por dentro da IA</title>
+<meta name="claude:search" content="Visualizador em português que mostra uma inteligência artificial de verdade escrevendo, palavra por palavra. A pessoa vê os neurônios acendendo em 12 camadas, as notas das 32.000 peças do vocabulário e o sorteio da próxima palavra. Pode fazer perguntas, mudar a ousadia, desligar camadas e trocar a palavra escolhida. Fundo azul-noite com uma rede de pontos roxos e azuis. Também: explicador de LLM, transformer visual, aula de IA.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="topo">
+  <h1>Por dentro da IA</h1>
+  <form id="formulario">
+    <label for="pergunta" class="so-leitor">Sua pergunta</label>
+    <input id="pergunta" name="pergunta" maxlength="200" autocomplete="off" placeholder="Pergunte alguma coisa">
+    <button type="submit" class="principal" id="perguntar">Perguntar</button>
+  </form>
+  <p id="estado" role="status">Abrindo…</p>
+</header>
+
+<div class="oficina">
+<section class="palco" id="palco" aria-label="A IA pensando">
+  <canvas id="pontos" aria-hidden="true"></canvas>
+  <canvas id="fios" aria-hidden="true"></canvas>
+  <div class="lido">
+    <h2>O que ela lê</h2>
+    <div id="lido"></div>
+  </div>
+  <div class="meio">
+    <ol class="fases" id="fases"></ol>
+    <p id="narracao" aria-live="off"></p>
+    <div class="vao" id="vao"></div>
+    <aside id="neuronio" hidden></aside>
+    <p class="legenda" id="legenda-camadas">O palpite de cada camada</p>
+    <div class="camadas" id="camadas"></div>
+  </div>
+  <div class="placar">
+    <h2>O placar das 32.000 peças</h2>
+    <div class="grade"><canvas id="grade" width="200" height="160" role="img" aria-label="Um ponto para cada peça do vocabulário, mais claro quanto maior a chance"></canvas><i id="alvo" hidden></i></div>
+    <ol id="finalistas"></ol>
+    <div class="roleta" id="roleta"><div id="fatias"></div><i id="agulha"></i></div>
+    <p class="legenda" id="sorteio"></p>
+  </div>
+</section>
+
+<section class="escrita" aria-label="Resposta e controles">
+  <p class="pergunta" id="feita"></p>
+  <p class="resposta" id="resposta"></p>
+  <div class="controles">
+    <button type="button" id="voltar">Voltar</button>
+    <button type="button" id="tocar" class="principal">Pausar</button>
+    <button type="button" id="etapa"><span class="longo">Próxima </span>etapa</button>
+    <button type="button" id="palavra"><span class="longo">Próxima </span>palavra</button>
+  </div>
+</section>
+</div>
+
+<section class="ajustes" aria-label="Ajustes">
+    <fieldset id="velocidades"><legend class="so-leitor">Velocidade</legend></fieldset>
+    <label class="ousadia" for="ousadia">Ousadia <output id="quanta" for="ousadia">0,6</output>
+      <input type="range" id="ousadia" min="0" max="1.5" step="0.1" value="0.6"></label>
+  <div class="exemplos" id="exemplos"></div>
+</section>
+
+<section class="ideia">
+  <h2>Ela não escolhe pesos. A rede inteira trabalha em toda palavra.</h2>
+  <p>Os pesos são os números que o treino deixou prontos. São 162 milhões nesta IA, e nenhum muda enquanto ela responde. O que muda é quais neurônios acendem quando o texto passa por eles.</p>
+  <dl>
+    <div><dt>Peça</dt><dd class="numero">32.000</dd><dd>Um pedaço de texto, às vezes a palavra inteira, às vezes uma sílaba. O nome técnico é token.</dd></div>
+    <div><dt>Neurônio</dt><dd class="numero">36.864</dd><dd>Uma conta que recebe números e devolve um só. Cada ponto da rede lá em cima é um deles.</dd></div>
+    <div><dt>Peso</dt><dd class="numero">162 milhões</dd><dd>A força de cada ligação. Também chamado de parâmetro. É aqui que mora o que ela aprendeu.</dd></div>
+    <div><dt>Ativação</dt><dd class="numero">muda sempre</dd><dd>Quanto um neurônio respondeu a este texto, agora. É o brilho que você vê.</dd></div>
+  </dl>
+</section>
+
+<section class="testes">
+  <h2>Cinco testes para fazer com a turma</h2>
+  <p id="aviso-testes"></p>
+  <ol id="testes"></ol>
+</section>
+
+<section class="tamanho">
+  <h2>As IAs famosas funcionam assim, só que muito maiores</h2>
+  <div id="tamanhos"></div>
+  <p>Quantidade de pesos divulgada por quem fez cada modelo. As empresas do ChatGPT, do Gemini e do Claude não publicam os números dos modelos atuais.</p>
+</section>
+
+<section class="verdade">
+  <h2>O que é real nesta tela</h2>
+  <ul>
+    <li><b>Tudo vem do modelo.</b> Cada brilho, ligação, palpite e porcentagem é uma conta feita por ele. As três respostas de exemplo foram gravadas dele, e as suas são calculadas no seu aparelho. Nada do que você escreve sai daqui.</li>
+    <li><b>A forma é invenção.</b> A IA não tem formato nem lugar. As 12 fatias são as 12 camadas, e a posição de cada ponto dentro da fatia não quer dizer nada.</li>
+    <li><b>Aparece só o mais forte.</b> Todos os 3.072 neurônios de cada camada fazem conta. Acendem os 256 que mais pesaram, e as linhas são as 24 maiores ligações entre eles.</li>
+    <li><b>O palpite de cada camada é um truque de pesquisador.</b> É como perguntar “e se parasse aqui?”. Chama-se logit lens, e por dentro ela não escreve nada antes da última.</li>
+    <li><b>Os pesos foram compactados</b> para caber no navegador, de 325 para 91 MB. Isso muda as porcentagens e, às vezes, a palavra que fica na frente.</li>
+  </ul>
+  <p>Modelo: <a href="https://huggingface.co/cnmoro/Tucano-160m-Portuguese-Instruct-v2">Tucano 160M, treinado em português</a>, licença Apache 2.0. Ele é pequeno e erra bastante.</p>
+</section>
+<script type="module" src="app.js"></script>
+</body>
+</html>
