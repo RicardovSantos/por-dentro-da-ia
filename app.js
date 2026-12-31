@@ -48,6 +48,8 @@ let tocando = true;
 let velocidade = 1;
 let ligada = false;
 let ligando = null;
+/** O que da IA está guardado no navegador: tudo, ou só um pedaço de um download interrompido. */
+let guardada = { tudo: false, algo: false };
 let vezDaConversa = 0;
 let pedindo = false;
 /** A última pergunta feita, mesmo que a tela ainda mostre a anterior. */
@@ -795,8 +797,8 @@ function pedir(tipo, dados = {}, levar = []) {
   });
 }
 
-const buscar = async (caminho) => {
-  const r = await fetch(new URL(caminho, AQUI));
+const buscar = async (caminho, opcoes) => {
+  const r = await fetch(new URL(caminho, AQUI), opcoes);
   if (!r.ok) throw Object.assign(new Error(`${caminho}: ${r.status}`), { negado: true });
   return r;
 };
@@ -836,8 +838,54 @@ async function largarAntigos(banco) {
     if (!c.startsWith(`${ficha.origem} ${ficha.bytes} `)) await gaveta.usar(banco, 'readwrite', (g) => g.delete(c));
 }
 
-async function baixarParte(parte, aoChegar) {
-  const r = await buscar(`modelo/${parte}`);
+const chaveDe = (parte) => `${ficha.origem} ${ficha.bytes} ${parte}`;
+
+async function conferirGuardada() {
+  const banco = await gaveta.abrir();
+  const chaves = (await gaveta.usar(banco, 'readonly', (g) => g.getAllKeys())) ?? [];
+  banco?.close();
+  guardada = { tudo: ficha.partes.every((p) => chaves.includes(chaveDe(p))), algo: chaves.length > 0 };
+  mostrarLigada();
+}
+
+/** Tira a IA da memória e do disco, e volta para as respostas gravadas. */
+async function apagar() {
+  if (ligada) {
+    vezDaConversa++;
+    trabalhador.terminate();
+    espera.clear();
+    pedindo = false;
+    ligada = false;
+    ligando = null;
+    desligadas.clear();
+    marcarRisco();
+    marcarCamadas();
+    fecharNeuronio();
+  }
+  const banco = await gaveta.abrir();
+  await gaveta.usar(banco, 'readwrite', (g) => g.clear());
+  banco?.close();
+  // O navegador pode ter uma segunda cópia no cache, que só o servidor consegue mandar limpar.
+  fetch(new URL('limpar', AQUI), { cache: 'no-store' }).catch(() => {});
+  await conferirGuardada();
+  if (!conversa.gravada) await verGravacao(EXEMPLOS[0]);
+  if (guardada.algo) avisar('Não consegui apagar a IA. Feche as outras abas desta página e tente de novo.', true);
+  else avisar('IA apagada deste aparelho. As respostas gravadas continuam funcionando.');
+}
+
+$('apagar').onclick = () => {
+  $('confirmar').returnValue = '';
+  $('confirmar').showModal();
+};
+$('confirmar').onclose = () => {
+  if ($('confirmar').returnValue !== 'sim') return;
+  $('perguntar').focus();
+  apagar();
+};
+
+async function baixarParte(parte, aoChegar, guardar) {
+  // Quem vai para a gaveta não precisa de outra cópia no cache do navegador.
+  const r = await buscar(`modelo/${parte}`, guardar ? { cache: 'no-store' } : undefined);
   const leitor = r.body.getReader();
   const pedacos = [];
   let n = 0;
@@ -892,6 +940,7 @@ const convite = () => {
     return 'Da última vez a página fechou sozinha com a IA ligada: deve faltar memória neste aparelho. As respostas gravadas funcionam normalmente.';
   if (navigator.deviceMemory <= 2)
     return `Este aparelho tem pouca memória e pode não aguentar a IA ligada (${megas()} MB). As respostas gravadas funcionam normalmente.`;
+  if (guardada.tudo) return 'A IA já está guardada neste aparelho e não baixa de novo.';
   return `Você está vendo uma resposta gravada desta IA. Para fazer a sua pergunta, ela baixa ${megas()} MB, uma vez só.`;
 };
 
@@ -910,6 +959,7 @@ function ligar() {
       true,
     );
     mostrarLigada();
+    conferirGuardada();
     throw e;
   });
   mostrarLigada();
@@ -931,27 +981,28 @@ async function ligarMesmo() {
   const vir = async () => {
     const total = megas();
     let chegou = 0;
-    const contar = (n) => {
+    const contar = (n, oQue = 'Baixando') => {
       chegou += n;
-      avisar(`Baixando a IA: ${Math.round(chegou / 1e6)} de ${total} MB`);
+      avisar(`${oQue} a IA: ${Math.round(chegou / 1e6)} de ${total} MB`);
     };
-    contar(0);
+    contar(0, guardada.tudo ? 'Abrindo' : 'Baixando');
     const { rapido } = await pedir('abrir', { ficha, pecas: pecas.origem, neuronios: pecas.neuronios });
     const banco = await gaveta.abrir();
     await largarAntigos(banco);
     let em = 0;
     for (const parte of ficha.partes) {
-      const chave = `${ficha.origem} ${ficha.bytes} ${parte}`;
+      const chave = chaveDe(parte);
       let pedaco = await gaveta.usar(banco, 'readonly', (g) => g.get(chave));
-      if (pedaco) contar(pedaco.byteLength);
+      if (pedaco) contar(pedaco.byteLength, 'Abrindo');
       else {
-        pedaco = await baixarParte(parte, contar);
+        pedaco = await baixarParte(parte, contar, Boolean(banco));
         await gaveta.usar(banco, 'readwrite', (g) => g.put(pedaco, chave));
       }
       const n = pedaco.byteLength;
       await pedir('receber', { pedaco, em }, [pedaco]);
       em += n;
     }
+    banco?.close();
     if (em !== ficha.bytes) throw new Error(`vieram ${em} bytes de ${ficha.bytes}`);
     await pedir('pronta');
     return rapido;
@@ -960,6 +1011,7 @@ async function ligarMesmo() {
   ligada = true;
   mostrarLigada();
   marcarCamadas();
+  conferirGuardada();
   avisar(`IA ligada, calculando no seu aparelho.${rapido ? '' : ' Este navegador só tem o modo lento.'}`);
 }
 
@@ -967,11 +1019,15 @@ function mostrarLigada() {
   const b = $('perguntar');
   b.disabled = Boolean(ligando) && !ligada;
   b.textContent = ligada ? 'Perguntar' : b.disabled ? 'Ligando…' : 'Ligar a IA e perguntar';
+  $('apagar').hidden = !ligada && (Boolean(ligando) || !guardada.algo);
+  $('apagar').textContent = ligada || guardada.tudo ? `Apagar a IA (${megas()} MB)` : 'Apagar o que baixou';
+  $('confirmar-texto').textContent =
+    `${ligada || guardada.tudo ? `Isso libera ${megas()} MB. ` : ''}As respostas gravadas continuam funcionando. Para fazer as suas perguntas de novo, ela baixa outra vez.`;
   $('ousadia').disabled = !ligada;
   $('ousadia').title = ligada ? '' : 'Ligue a IA para mudar a ousadia';
   $('aviso-testes').textContent = ligada
     ? 'A IA está ligada. Cada teste roda lá em cima.'
-    : `O primeiro usa uma resposta gravada. Os outros pedem a IA ligada, que baixa ${megas()} MB uma vez só.`;
+    : `O primeiro usa uma resposta gravada. Os outros pedem a IA ligada, que ${guardada.tudo ? 'já está guardada neste aparelho' : `baixa ${megas()} MB uma vez só`}.`;
   for (const b of $('testes').querySelectorAll('button'))
     if (b.dataset.viva) b.textContent = ligada ? 'Fazer' : 'Ligar e fazer';
 }
@@ -1362,6 +1418,9 @@ try {
   for (const e of document.querySelectorAll('[inert]')) e.inert = false;
   mostrarLigada();
   requestAnimationFrame(quadro);
+  conferirGuardada().then(() => {
+    if (conversa.gravada && !ligando) avisar(convite());
+  });
   await verGravacao(EXEMPLOS[0]);
 } catch (e) {
   console.error(e);

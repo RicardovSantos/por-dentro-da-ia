@@ -23,6 +23,8 @@ O modelo é o [Tucano 2 de 0,5B](https://huggingface.co/Polygl0t/Tucano2-qwen-0.
 
 Abrir o `index.html` com dois cliques não funciona: o navegador só carrega a IA por um endereço `http`.
 
+Quem liga a IA fica com os pesos guardados no navegador, para não baixar de novo. O botão **Apagar a IA**, no topo da página, tira tudo.
+
 Os pesos (276 MB) já estão em `modelo/`. Para refazê-los a partir do original: `pip install torch safetensors numpy` e `python ferramentas/converter.py`.
 
 ## Arquivos

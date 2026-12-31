@@ -143,7 +143,43 @@ button.principal:hover:not(:disabled) {
   flex: none;
 }
 
+.recado {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+#apagar {
+  flex: none;
+  font-size: 14px;
+}
+
+#confirmar {
+  width: min(440px, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--fio);
+  border-radius: 14px;
+  background: var(--noite-alta);
+  color: var(--giz);
+}
+
+#confirmar::backdrop {
+  background: rgb(8 10 20 / 0.7);
+}
+
+#confirmar p {
+  margin-block: 10px 20px;
+  color: var(--nevoa);
+}
+
+.escolhas {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
 #estado {
+  flex: 1;
   font-size: 14px;
   line-height: 1.4;
   color: var(--nevoa);
@@ -944,7 +980,7 @@ button.principal:hover:not(:disabled) {
     grid-template-columns: auto minmax(0, 1fr);
   }
 
-  #estado {
+  .recado {
     grid-column: 1 / -1;
   }
 

@@ -28,7 +28,10 @@
     <input id="pergunta" name="pergunta" maxlength="200" autocomplete="off" placeholder="Pergunte alguma coisa">
     <button type="submit" class="principal" id="perguntar" disabled>Abrindo…</button>
   </form>
-  <p id="estado" role="status">Abrindo…</p>
+  <div class="recado">
+    <p id="estado" role="status">Abrindo…</p>
+    <button type="button" id="apagar" hidden>Apagar a IA</button>
+  </div>
 </header>
 
 <div class="oficina">
@@ -151,5 +154,15 @@
   <p class="autor">Feito por <a href="https://github.com/RicardovSantos">Ricardo Santos</a>. O código é aberto: <a href="https://github.com/RicardovSantos/por-dentro-da-ia">baixe no GitHub</a> para estudar ou rodar no seu computador.</p>
 </section>
 <script type="module" src="app.js"></script>
+<dialog id="confirmar" aria-labelledby="confirmar-titulo" aria-describedby="confirmar-texto">
+  <form method="dialog">
+    <h2 id="confirmar-titulo">Apagar a IA deste aparelho?</h2>
+    <p id="confirmar-texto"></p>
+    <div class="escolhas">
+      <button type="submit" value="nao">Cancelar</button>
+      <button type="submit" value="sim" class="principal">Apagar</button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>
