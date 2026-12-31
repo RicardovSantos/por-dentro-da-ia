@@ -22,16 +22,17 @@ const EXEMPLOS = [
   { nome: 'ceu', pergunta: 'Por que o céu é azul?' },
   { nome: 'peso', pergunta: 'O que pesa mais, 1 kg de ferro ou 1 kg de algodão?' },
 ];
-/** Nome, parâmetros por extenso, camadas e parâmetros em bilhões. Com dois números no fim, é a faixa das estimativas. */
+/** Nome, parâmetros e camadas por extenso, parâmetros em bilhões, e se o número é estimativa. */
 const TAMANHOS = [
   ['Esta aqui', '490 milhões de parâmetros', '28 camadas', 0.49],
   ['GPT-2, de 2019', '1,5 bilhão de parâmetros', '48 camadas', 1.5],
   ['GPT-3, de 2020', '175 bilhões de parâmetros', '96 camadas', 175],
   ['Llama 3.1, de 2024', '405 bilhões de parâmetros', '126 camadas', 405],
-  ['Claude Opus', 'uns 3 trilhões (estimativa)', 'camadas: ninguém divulgou', 1000, 5000],
-  ['Claude Fable', 'uns 7,5 trilhões (estimativa)', 'camadas: ninguém divulgou', 5000, 10000],
+  ['Kimi K3, de 2026', '2,8 trilhões de parâmetros', '93 camadas', 2800],
+  ['Claude Opus', 'cerca de 2,5 trilhões', 'umas 100 camadas', 2500, true],
+  ['Claude Fable', 'cerca de 5 trilhões', 'umas 100 camadas', 5000, true],
 ];
-const MAIOR = 10000;
+const MAIOR = 5000;
 const FILEIRAS = 6;
 const MAIS_LONGA = 160;
 
@@ -1312,20 +1313,15 @@ $('exemplos').append(
   ...EXEMPLOS.map((e) => criar('button', { type: 'button', textContent: e.pergunta, onclick: () => verGravacao(e) })),
 );
 $('tamanhos').append(
-  ...TAMANHOS.map(([qual, quantos, camadas, de, ate]) =>
+  ...TAMANHOS.map(([qual, quantos, camadas, n, estimado]) =>
     criar(
       'div',
       {},
       criar('span', {}, qual, criar('small', { textContent: quantos }), criar('small', { textContent: camadas })),
       criar(
         'i',
-        { estilo: { width: `${((ate ?? de) / MAIOR) * 100}%` }, className: ate ? 'faixa' : '' },
-        ...(ate
-          ? [
-              criar('b', { estilo: { width: `${(de / ate) * 100}%` } }),
-              criar('em', { textContent: `de ${de / 1000} a ${ate / 1000} trilhões` }),
-            ]
-          : []),
+        { estilo: { width: `${(n / MAIOR) * 100}%` }, className: estimado ? 'estimado' : '' },
+        ...(estimado ? [criar('em', { textContent: 'estimativa' })] : []),
       ),
     ),
   ),

@@ -862,30 +862,21 @@ button.principal:hover:not(:disabled) {
   background: var(--azul);
 }
 
-/* Cheio até a menor estimativa, listrado até a maior. */
-#tamanhos .faixa {
-  position: relative;
-  background: repeating-linear-gradient(135deg, rgb(33 189 242 / 0.45) 0 6px, transparent 6px 12px);
+#tamanhos .estimado {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: repeating-linear-gradient(135deg, rgb(33 189 242 / 0.55) 0 7px, rgb(33 189 242 / 0.2) 7px 14px);
   outline: 1px solid var(--azul);
 }
 
-#tamanhos .faixa b {
-  display: block;
-  height: 100%;
-  background: var(--azul);
-}
-
-#tamanhos .faixa em {
-  position: absolute;
-  top: 6px;
-  right: 8px;
-  padding: 1px 7px;
+#tamanhos .estimado em {
+  padding: 1px 9px;
   border-radius: 4px;
   background: var(--noite-alta);
   font-size: 14px;
   font-style: normal;
   line-height: 20px;
-  white-space: nowrap;
 }
 
 .tamanho > p + p {
