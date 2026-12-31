@@ -22,9 +22,6 @@ const PEDIDOS = {
     ia.situar(ids, escritas);
     return ia.pensar(ousadia);
   },
-  neuronio({ camada, n }) {
-    return ia.saidaDoNeuronio(camada, n);
-  },
 };
 
 self.onmessage = ({ data: { vez, tipo, ...dados } }) => {

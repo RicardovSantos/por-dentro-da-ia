@@ -22,15 +22,16 @@ const EXEMPLOS = [
   { nome: 'ceu', pergunta: 'Por que o céu é azul?' },
   { nome: 'peso', pergunta: 'O que pesa mais, 1 kg de ferro ou 1 kg de algodão?' },
 ];
-/** Nome, parâmetros por extenso, camadas e parâmetros em bilhões. Sem número quando a empresa não divulga. */
+/** Nome, parâmetros por extenso, camadas e parâmetros em bilhões. Com dois números no fim, é a faixa das estimativas. */
 const TAMANHOS = [
-  ['Esta aqui', '490 milhões', 28, 0.49],
-  ['GPT-2, de 2019', '1,5 bilhão', 48, 1.5],
-  ['GPT-3, de 2020', '175 bilhões', 96, 175],
-  ['Llama 3.1, de 2024', '405 bilhões', 126, 405],
-  ['Claude Opus 5.6, de 2026'],
-  ['Claude Fable 5.2, de 2026'],
+  ['Esta aqui', '490 milhões de parâmetros', '28 camadas', 0.49],
+  ['GPT-2, de 2019', '1,5 bilhão de parâmetros', '48 camadas', 1.5],
+  ['GPT-3, de 2020', '175 bilhões de parâmetros', '96 camadas', 175],
+  ['Llama 3.1, de 2024', '405 bilhões de parâmetros', '126 camadas', 405],
+  ['Claude Opus', 'uns 3 trilhões (estimativa)', 'camadas: ninguém divulgou', 1000, 5000],
+  ['Claude Fable', 'uns 7,5 trilhões (estimativa)', 'camadas: ninguém divulgou', 5000, 10000],
 ];
+const MAIOR = 10000;
 const FILEIRAS = 6;
 const MAIS_LONGA = 160;
 
@@ -1126,38 +1127,51 @@ async function abrirNeuronio(k) {
   const por = passo.onde.length / ficha.camadas;
   const em = passo.onde.subarray(camada * por, (camada + 1) * por).indexOf(n);
   const forca = passo.quanto[camada * por + em];
-  const lista = [...todas.subarray(k * 8, k * 8 + 8)].map((id) => `“${nome(id)}”`);
+  const lista = [...todas.subarray(k * 8, k * 8 + 8)];
   const [cima, baixo] = forca >= 0 ? [lista.slice(0, 4), lista.slice(4)] : [lista.slice(4), lista.slice(0, 4)];
+  const pecinhas = (ids, tipo) =>
+    criar('p', { className: `pecinhas ${tipo}` }, ...ids.map((id) => criar('span', { textContent: nomeSolto(id, 1) })));
+  const forcas = forcaPorPalavra(camada, n);
+  const maior = Math.max(...forcas.map(([, f]) => f));
   const caixa = $('neuronio');
   caixa.replaceChildren(
     criar('h3', { textContent: `Neurônio ${numero(n + 1)} da camada ${camada + 1}` }),
-    criar('p', {}, ...frase(`Ativação agora: *${numero(forca, 2)}*. É o ${em + 1}º mais forte da camada.`)),
-    criar('p', {}, ...frase(`Aumenta a nota de *${cima.join(', ')}*.`)),
-    criar('p', { textContent: `Diminui a de ${baixo.join(', ')}.` }),
+    criar('p', {}, ...frase(`Nesta palavra, foi o *${em + 1}º mais forte* dos ${numero(ficha.neuronios)} da camada.`)),
+    criar('h4', { textContent: 'Quanto ele acendeu em cada palavra' }),
+    criar(
+      'ol',
+      { className: 'forcas' },
+      ...forcas.map(([id, f], j) =>
+        criar(
+          'li',
+          { className: j === forcas.length - 1 ? 'agora' : '' },
+          criar('span', { textContent: f ? numero(f, 1) : 'fraco' }),
+          criar('i', { estilo: { height: `${Math.max(2, (f / maior) * 44)}px` } }),
+          criar('b', { textContent: nome(id) }),
+        ),
+      ),
+    ),
+    criar('h4', { textContent: 'Pedaços de palavra que ele ajuda' }),
+    pecinhas(cima, 'ajuda'),
+    criar('h4', { textContent: 'Pedaços que ele atrapalha' }),
+    pecinhas(baixo, 'atrapalha'),
+    criar('p', {
+      className: 'legenda',
+      textContent: `Parece sem sentido, e é assim mesmo: sozinho ele quase não diz nada. A resposta sai dos ${numero(ficha.camadas * ficha.neuronios)} juntos.`,
+    }),
     criar('button', { type: 'button', textContent: '✕', ariaLabel: 'Fechar', onclick: fecharNeuronio }),
   );
   caixa.hidden = false;
-  if (!ligada) return;
-  const pesos = await pedir('neuronio', { camada, n });
-  if (selecionado !== k) return;
-  const tela = criar('canvas', { width: 128, height: 8 });
-  const p = tela.getContext('2d');
-  const img = p.createImageData(128, 8);
-  const maior = pesos.reduce((m, x) => Math.max(m, Math.abs(x)), 0) || 1;
-  for (const [j, w] of pesos.entries()) {
-    const f = Math.abs(w) / maior;
-    const cor = w > 0 ? [33, 189, 242] : [150, 80, 255];
-    for (let q = 0; q < 3; q++) img.data[j * 4 + q] = 20 + (cor[q] - 20) * f;
-    img.data[j * 4 + 3] = 255;
-  }
-  p.putImageData(img, 0, 0);
-  caixa.append(
-    tela,
-    criar('p', {
-      className: 'legenda',
-      textContent: `Os ${numero(ficha.largura)} pesos de saída dele. Azul soma, roxo subtrai, escuro quase não conta.`,
-    }),
-  );
+}
+
+/** Quanto o neurônio acendeu nas últimas palavras, até a de agora. Zero quando ficou fora dos mais fortes da camada. */
+function forcaPorPalavra(camada, n) {
+  const primeira = Math.max(0, i - 5);
+  return conversa.passos.slice(primeira, i + 1).map((passo) => {
+    const por = passo.onde.length / ficha.camadas;
+    const em = passo.onde.subarray(camada * por, (camada + 1) * por).indexOf(n);
+    return [passo.escolhida, em < 0 ? 0 : Math.abs(passo.quanto[camada * por + em])];
+  });
 }
 
 {
@@ -1298,18 +1312,21 @@ $('exemplos').append(
   ...EXEMPLOS.map((e) => criar('button', { type: 'button', textContent: e.pergunta, onclick: () => verGravacao(e) })),
 );
 $('tamanhos').append(
-  ...TAMANHOS.map(([qual, quantos, camadas, n]) =>
+  ...TAMANHOS.map(([qual, quantos, camadas, de, ate]) =>
     criar(
       'div',
       {},
+      criar('span', {}, qual, criar('small', { textContent: quantos }), criar('small', { textContent: camadas })),
       criar(
-        'span',
-        {},
-        qual,
-        criar('small', { textContent: n ? `${quantos} de parâmetros` : 'parâmetros não divulgados' }),
-        criar('small', { textContent: n ? `${camadas} camadas` : 'camadas não divulgadas' }),
+        'i',
+        { estilo: { width: `${((ate ?? de) / MAIOR) * 100}%` }, className: ate ? 'faixa' : '' },
+        ...(ate
+          ? [
+              criar('b', { estilo: { width: `${(de / ate) * 100}%` } }),
+              criar('em', { textContent: `de ${de / 1000} a ${ate / 1000} trilhões` }),
+            ]
+          : []),
       ),
-      n ? criar('i', { estilo: { width: `${(n / 405) * 100}%` } }) : criar('i', { className: 'segredo', textContent: '?' }),
     ),
   ),
 );
