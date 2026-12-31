@@ -53,9 +53,9 @@
     <div class="camadas" id="camadas"></div>
   </div>
   <div class="placar">
-    <h2>O placar das 49.152 peças</h2>
+    <h2>O alvo das chances</h2>
     <div class="grade">
-      <div class="mapa"><canvas id="grade" role="img" aria-label="Um ponto para cada peça que ela conhece, maior e mais claro quanto maior a nota"></canvas><i id="alvo" hidden></i></div>
+      <div class="mapa"><canvas id="grade" role="img" aria-label="Um alvo com as peças mais prováveis: quanto mais perto do centro, mais chance de ser a próxima"></canvas></div>
       <p class="legenda" id="legenda-grade"></p>
     </div>
     <p class="legenda" id="qual-lista"></p>
@@ -114,7 +114,23 @@
 <section class="tamanho">
   <h2>As IAs famosas funcionam assim, só que muito maiores</h2>
   <div id="tamanhos"></div>
-  <p>Quantidade de pesos divulgada por quem fez cada modelo. As empresas do ChatGPT, do Gemini e do Claude não publicam os números dos modelos atuais.</p>
+  <p>A barra é a quantidade de parâmetros, que são os pesos. Os números são os divulgados por quem fez cada modelo. As empresas do ChatGPT, do Gemini e do Claude não publicam os dos modelos atuais. O que circula por aí é estimativa, e uma não bate com a outra.</p>
+  <h3>Esta IA ao lado dos Claude mais novos</h3>
+  <div class="rola">
+    <table>
+      <thead><tr><td></td><th scope="col">Esta aqui</th><th scope="col">Claude Opus 5.6</th><th scope="col">Claude Fable 5.2</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Pesos (parâmetros)</th><td>490 milhões</td><td>não divulgado</td><td>não divulgado</td></tr>
+        <tr><th scope="row">Camadas</th><td>28</td><td>não divulgado</td><td>não divulgado</td></tr>
+        <tr><th scope="row">Quanto texto cabe de uma vez</th><td>384 peças</td><td>1 milhão de peças</td><td>1 milhão de peças</td></tr>
+        <tr><th scope="row">Maior resposta</th><td>160 peças</td><td>128 mil peças</td><td>128 mil peças</td></tr>
+        <tr><th scope="row">O que ela recebe</th><td>texto</td><td>texto e imagem</td><td>texto e imagem</td></tr>
+        <tr><th scope="row">Onde a conta é feita</th><td>no seu aparelho</td><td>em servidores</td><td>em servidores</td></tr>
+        <tr><th scope="row">Preço para escrever 1 milhão de peças</th><td>de graça</td><td>US$ 20</td><td>US$ 40</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Os limites desta aqui são os desta página. Os dos Claude são da <a href="https://platform.claude.com/docs/en/models/overview">documentação da Anthropic</a>, vista em dezembro de 2026, com o preço para programadores. Cada modelo quebra o texto em peças do seu jeito, então a comparação é aproximada.</p>
 </section>
 
 <section class="verdade">
@@ -125,6 +141,8 @@
     <li><b>A forma é invenção.</b> A IA não tem formato nem lugar. As 28 fatias são as 28 camadas, e a posição de cada ponto dentro da fatia não quer dizer nada.</li>
     <li><b>Aparece só o mais forte.</b> Todos os 3.072 neurônios de cada camada fazem conta. Acendem os 128 que mais pesaram, e as linhas são as 24 maiores ligações entre eles.</li>
     <li><b>O palpite de cada camada é um truque de pesquisador.</b> É como perguntar “e se parasse aqui?”. Chama-se logit lens, e por dentro ela não escreve nada antes da última.</li>
+    <li><b>As porcentagens são as da última camada, antes da ousadia.</b> Palavras que ela já escreveu perdem um pouco de nota, para ela não se repetir. Na hora de escolher, a ousadia baixa aumenta a vantagem de quem está na frente.</li>
+    <li><b>O alvo mostra as mais prováveis,</b> até 2.000 das 49.152 peças. A distância do centro é a chance. O lado em que o ponto cai não quer dizer nada.</li>
     <li><b>Os pesos foram compactados</b> para caber no navegador, de 982 para 276 MB. Isso muda as porcentagens e, às vezes, a palavra que fica na frente.</li>
   </ul>
   <p>Modelo: <a href="https://huggingface.co/Polygl0t/Tucano2-qwen-0.5B-Instruct">Tucano 2, de 0,5 bilhão de pesos, treinado em português</a>, licença Apache 2.0. Ele acerta muita coisa simples, mas ainda inventa nomes, datas e pessoas. Confira antes de confiar.</p>

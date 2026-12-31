@@ -37,6 +37,7 @@ export function guardar(passo, acaso, escolhida) {
     forcas: encolher(passo.forcas),
     placarIds: paraTexto(passo.placarIds),
     placar: encolher(passo.placar),
+    chances: passo.chances.map(([id, p]) => [id, arredondar(p)]),
     finalistas: passo.finalistas.map(([id, p]) => [id, arredondar(p)]),
     acaso: arredondar(acaso),
     escolhida,

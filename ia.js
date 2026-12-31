@@ -507,6 +507,7 @@ export class IA {
     const notas = this.ultimasNotas.slice();
     for (const id of new Set(this.ids.slice(this.ids.length - this.escritas)))
       notas[id] = notas[id] > 0 ? notas[id] / REPETIDA : notas[id] * REPETIDA;
+    const cruas = chances(notas);
     const p = chances(notas, Math.max(ousadia, 0.01));
     const ids = maiores(notas, PLACAR);
     const finalistas = ids.slice(0, ousadia < 0.05 ? 1 : FINALISTAS);
@@ -514,6 +515,8 @@ export class IA {
     return {
       placarIds: Uint16Array.from(ids),
       placar: Float32Array.from(ids, (i) => notas[i]),
+      /** A chance de cada uma antes da ousadia: é a que a tela mostra. */
+      chances: ids.slice(0, FINALISTAS).map((i) => [i, cruas[i]]),
       finalistas: finalistas.map((i) => [i, p[i] / soma]),
     };
   }

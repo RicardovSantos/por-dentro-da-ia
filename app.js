@@ -22,11 +22,14 @@ const EXEMPLOS = [
   { nome: 'ceu', pergunta: 'Por que o céu é azul?' },
   { nome: 'peso', pergunta: 'O que pesa mais, 1 kg de ferro ou 1 kg de algodão?' },
 ];
+/** Nome, parâmetros por extenso, camadas e parâmetros em bilhões. Sem número quando a empresa não divulga. */
 const TAMANHOS = [
-  ['Esta aqui', '490 milhões', 0.49],
-  ['GPT-2, de 2019', '1,5 bilhão', 1.5],
-  ['GPT-3, de 2020', '175 bilhões', 175],
-  ['Llama 3.1, de 2024', '405 bilhões', 405],
+  ['Esta aqui', '490 milhões', 28, 0.49],
+  ['GPT-2, de 2019', '1,5 bilhão', 48, 1.5],
+  ['GPT-3, de 2020', '175 bilhões', 96, 175],
+  ['Llama 3.1, de 2024', '405 bilhões', 126, 405],
+  ['Claude Opus 5.6, de 2026'],
+  ['Claude Fable 5.2, de 2026'],
 ];
 const FILEIRAS = 6;
 const MAIS_LONGA = 160;
@@ -53,12 +56,11 @@ let lugares = { chips: [], fileiras: [], barra: [0, 0, 0] };
 
 // Textos
 
-/** Sempre com duas casas, para a soma da lista fechar 100%. Só dá 100% quem está sozinha, com a ousadia em zero. */
+/** Sempre com duas casas, para a soma da lista fechar 100%. */
 const centesimos = (p) => Math.round(p * 1e4) / 100;
 const emPorcento = (x) => `${x.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-const porcento = (p, sozinha = false) => {
+const porcento = (p) => {
   const x = centesimos(p);
-  if (sozinha) return '100%';
   if (x <= 0) return 'menos de 0,01%';
   if (x >= 100) return 'mais de 99,99%';
   return emPorcento(x);
@@ -81,9 +83,9 @@ function nome(id) {
   if (!limpo) return texto.includes('\n') ? 'nova linha' : 'espaço';
   return limpo;
 }
-/** Com reticências quando a peça gruda na palavra de antes. */
-const nomeSolto = (id) =>
-  /^[\p{L}\p{N}]/u.test(pecas.texto(id)) && i > 0 && id !== ficha.fim ? `…${nome(id)}` : nome(id);
+/** Com reticências quando a peça gruda na palavra de antes. `k` é a posição dela na resposta. */
+const nomeSolto = (id, k = i) =>
+  /^[\p{L}\p{N}]/u.test(pecas.texto(id)) && k > 0 && id !== ficha.fim ? `…${nome(id)}` : nome(id);
 
 const criar = (tipo, dados = {}, ...filhos) => {
   const e = document.createElement(tipo);
@@ -190,187 +192,159 @@ function mostrarLido() {
 
 const idsAte = (k) => [...conversa.base, ...conversa.passos.slice(0, k).map((p) => p.escolhida)];
 
-// O placar
+// O alvo
 
-/** O quadro tem um lugar para cada peça: 256 × 192. O lugar é sempre o mesmo e não quer dizer nada. */
-const [COLUNAS, LINHAS] = [256, 192];
-/** Espalha as peças. As de número parecido cairiam todas juntas. */
-const ESPALHAR = 30377;
-const lugarDa = (id) => {
-  const k = (id * ESPALHAR) % (COLUNAS * LINHAS);
-  return [((k % COLUNAS) + 0.5) / COLUNAS, (Math.floor(k / COLUNAS) + 0.5) / LINHAS];
-};
+/** A palavra que o lado direito mostra: a de antes, enquanto as 28 camadas trabalham, e a nova quando elas acabam. */
+const mostrada = () => (faseDe(t) >= 2 ? i : i - 1);
+/** A peça já foi escolhida? */
+const saiuA = (k) => k >= 0 && (k < i || dentro(3) > SAIU);
+
 const pincelGrade = $('grade').getContext('2d');
 let gradeFeita = '';
+/** Do centro à borda, a chance cai seis casas: de 100% a 0,0001%. */
+const CASAS = 6;
+const distancia = (p) => Math.sqrt(Math.max(0, -Math.log10(p)) / CASAS);
+const ANEIS = [0.1, 0.01, 0.001, 0.0001];
+const chanceDa = (passo, k) =>
+  k < passo.chances.length ? passo.chances[k][1] : passo.chances[0][1] * Math.exp(passo.placar[k] - passo.placar[0]);
 
-/** Um ponto fraco para cada peça que ela conhece. */
-const fundoDaGrade = (() => {
-  const tela = new OffscreenCanvas(COLUNAS, LINHAS);
-  const p = tela.getContext('2d');
-  p.fillStyle = '#15122f';
-  p.fillRect(0, 0, COLUNAS, LINHAS);
-  p.fillStyle = '#4b4590';
-  for (let y = 0; y < LINHAS; y++) for (let x = y % 2; x < COLUNAS; x += 2) p.fillRect(x, y, 1, 1);
-  return tela;
-})();
+/** Onde cada peça fica no alvo, entre -1 e 1. A distância é a chance. O lado não quer dizer nada. */
+function lugaresNoAlvo(passo) {
+  passo.noAlvo ??= [...passo.placarIds]
+    .map((id, k) => {
+      const p = chanceDa(passo, k);
+      const lado = ((id * 30377) % 49157) * 0.7;
+      return { id, k, p, x: Math.cos(lado) * distancia(p), y: Math.sin(lado) * distancia(p) };
+    })
+    .filter(({ p }) => distancia(p) <= 1);
+  return passo.noAlvo;
+}
 
 /** Escreve o nome ao lado do ponto, se couber sem cobrir outro nome. */
-function etiqueta(p, id, w, h, usados, cor) {
-  const texto = nomeSolto(id).slice(0, 16);
-  const [x, y] = lugarDa(id).map((v, k) => v * [w, h][k]);
+function etiqueta(p, texto, x, y, w, h, usados, cor) {
   const largura = p.measureText(texto).width + 10;
   const cabe = (a, b) =>
     a >= 2 &&
     b >= 2 &&
     a + largura <= w - 2 &&
-    b + 20 <= h - 2 &&
-    usados.every(([c, d, l]) => a + largura < c || a > c + l || b + 20 < d || b > d + 20);
+    b + 18 <= h - 2 &&
+    usados.every(([c, d, l]) => a + largura < c || a > c + l || b + 18 < d || b > d + 18);
   const lugar = [
-    [x + 9, y - 10],
-    [x - 9 - largura, y - 10],
-    [x - largura / 2, y - 30],
+    [x + 9, y - 9],
+    [x - 9 - largura, y - 9],
+    [x - largura / 2, y - 28],
     [x - largura / 2, y + 10],
   ].find(([a, b]) => cabe(a, b));
   if (!lugar) return;
   usados.push([...lugar, largura]);
-  p.fillStyle = 'rgb(8 10 20 / 0.8)';
+  p.fillStyle = 'rgb(8 10 20 / 0.82)';
   p.beginPath();
-  p.roundRect(...lugar, largura, 20, 4);
+  p.roundRect(...lugar, largura, 18, 4);
   p.fill();
   p.fillStyle = cor;
-  p.fillText(texto, lugar[0] + 5, lugar[1] + 10.5);
+  p.fillText(texto, lugar[0] + 5, lugar[1] + 9.5);
 }
 
-function pintarGrade(passo) {
+const meioDoAlvo = (w, h) => ({ cx: w / 2, cy: h / 2, rx: w / 2 - 5, ry: h / 2 - 5 });
+
+function pintarGrade() {
   const w = $('grade').clientWidth;
   const h = $('grade').clientHeight;
   const dpr = Math.min(devicePixelRatio || 1, 2);
-  const fase = faseDe(t);
-  const varrido = Math.min(1, dentro(2) / 0.55);
-  const cortado = t >= FASES[2].ate ? 1 : Math.max(0, (dentro(2) - 0.7) / 0.3);
-  const saiu = dentro(3) > 0.55;
-  const camada = fase === 1 ? camadaAgora() : -1;
-  const chave = [
-    vezDaConversa,
-    i,
-    passo.escolhida,
-    varrido.toFixed(2),
-    cortado.toFixed(1),
-    saiu,
-    camada,
-    w,
-    dpr,
-  ].join();
-  if (chave === gradeFeita || !w) return;
+  const k = mostrada();
+  const passo = conversa.passos[k];
+  // As peças entram pela borda e param na distância delas.
+  const chegou = !passo ? 0 : k < i || parado ? 1 : Math.min(1, dentro(2) / 0.8);
+  const saiu = saiuA(k);
+  const chave = [vezDaConversa, k, passo?.escolhida, chegou.toFixed(2), saiu, w, h, dpr].join();
+  if (chave === gradeFeita || !w || !h) return;
   gradeFeita = chave;
   const p = pincelGrade;
-  if ($('grade').width !== Math.round(w * dpr)) {
-    $('grade').width = Math.round(w * dpr);
-    $('grade').height = Math.round(h * dpr);
-  }
+  $('grade').width = Math.round(w * dpr);
+  $('grade').height = Math.round(h * dpr);
   p.setTransform(dpr, 0, 0, dpr, 0, 0);
-  p.globalAlpha = 1;
-  p.drawImage(fundoDaGrade, 0, 0, w, h);
-  p.font = '13px B612, Verdana, sans-serif';
-  p.textBaseline = 'middle';
-  const ponto = (id, raio, cor, forca) => {
-    const [x, y] = lugarDa(id);
-    p.globalAlpha = forca;
-    p.fillStyle = cor;
+  const { cx, cy, rx, ry } = meioDoAlvo(w, h);
+  const roda = (r) => {
     p.beginPath();
-    p.arc(x * w, y * h, raio, 0, 7);
-    p.fill();
+    p.ellipse(cx, cy, rx * r, ry * r, 0, 0, 7);
   };
-  const usados = [];
-  if (camada >= 0 && !desligadas.has(camada)) {
-    // Antes da nota final só existem os palpites da camada.
-    const cor = `rgb(${corDaCamada(camada, ficha.camadas).join(' ')})`;
-    for (const [id, chance] of passo.palpites[camada]) {
-      ponto(id, 6 + 10 * chance, cor, 0.35);
-      ponto(id, 2.5 + 3 * chance, '#f2f3fb', 0.95);
-    }
-    p.globalAlpha = 1;
-    for (const [id] of passo.palpites[camada].slice(0, 3)) etiqueta(p, id, w, h, usados, '#f2f3fb');
+  for (const [n, r] of [1, ...ANEIS.map(distancia).reverse()].entries()) {
+    roda(r);
+    p.fillStyle = ['#15122f', '#1b1840', '#221e52', '#2a2567', '#352c80'][n];
+    p.fill();
+    p.strokeStyle = 'rgb(179 183 214 / 0.28)';
+    p.lineWidth = 1;
+    p.stroke();
   }
-  if (!varrido) return;
-  const { placar, placarIds } = passo;
-  const menor = placar.at(-1);
-  const alcance = placar[0] - menor || 1;
-  const finais = passo.finalistas.length;
-  // Da menor nota para a maior, para as fortes ficarem por cima.
-  for (let k = placarIds.length - 1; k >= 0; k--) {
-    const id = placarIds[k];
-    if (lugarDa(id)[0] > varrido) continue;
-    const v = (placar[k] - menor) / alcance;
-    const some = k < finais ? 1 : 1 - 0.7 * cortado;
-    if (v > 0.45) ponto(id, 3 + 9 * v ** 2, '#21bdf2', 0.28 * some);
-    ponto(id, 0.7 + 3.6 * v ** 1.5, v > 0.6 ? '#f2f3fb' : '#5fb8f0', (0.3 + 0.7 * v) * some);
+  p.textBaseline = 'middle';
+  p.textAlign = 'center';
+  p.font = '11px B612, Verdana, sans-serif';
+  p.fillStyle = '#b3b7d6';
+  for (const c of ANEIS.slice(0, 2)) p.fillText(`${numero(c * 100)}%`, cx, cy + ry * distancia(c) - 7);
+  p.textAlign = 'left';
+  if (!passo) return;
+
+  const vem = 1 - (1 - chegou) ** 3;
+  const lugares = lugaresNoAlvo(passo);
+  const onde = ({ x, y }) => {
+    const r = Math.hypot(x, y) || 1e-6;
+    const longe = (r + (1.1 - r) * (1 - vem)) / r;
+    return [cx + x * rx * longe, cy + y * ry * longe];
+  };
+  // Da menor chance para a maior, para as fortes ficarem por cima.
+  for (let n = lugares.length - 1; n >= 0; n--) {
+    const peca = lugares[n];
+    const perto = 1 - distancia(peca.p);
+    const [x, y] = onde(peca);
+    p.globalAlpha = 0.35 + 0.65 * perto;
+    p.fillStyle = peca.k < FILEIRAS ? CORES_CLARAS[peca.k] : '#8f9bff';
+    p.beginPath();
+    p.arc(x, y, peca.k < FILEIRAS ? 4 + 4 * perto : 0.9 + 2.2 * perto, 0, 7);
+    p.fill();
   }
   p.globalAlpha = 1;
-  if (varrido < 1) return;
-  if (saiu) etiqueta(p, passo.escolhida, w, h, usados, '#7fdcff');
-  for (const [id] of passo.finalistas.slice(0, w < 220 ? 3 : 5))
-    if (!saiu || id !== passo.escolhida) etiqueta(p, id, w, h, usados, '#f2f3fb');
+  if (chegou < 1) return;
+  p.font = '12px B612, Verdana, sans-serif';
+  const usados = [];
+  const daLista = naLista(passo, saiu).map(([id]) => lugares.find((a) => a.id === id));
+  const escolhida = saiu && daLista.find((a) => a?.id === passo.escolhida);
+  if (escolhida) {
+    const [x, y] = onde(escolhida);
+    p.strokeStyle = '#f2f3fb';
+    p.lineWidth = 2;
+    p.beginPath();
+    p.arc(x, y, 11, 0, 7);
+    p.stroke();
+    etiqueta(p, nomeSolto(escolhida.id, k).slice(0, 16), x, y, w, h, usados, '#7fdcff');
+  }
+  for (const a of daLista)
+    if (a && a !== escolhida) etiqueta(p, nomeSolto(a.id, k).slice(0, 16), ...onde(a), w, h, usados, '#f2f3fb');
 }
 
-/** A peça debaixo do dedo ou do mouse no quadro. */
+/** A peça debaixo do dedo ou do mouse no alvo. */
 let apontada;
 
-function legendaDaGrade(fase) {
-  const passo = passoAtual();
-  if (apontada !== undefined) {
-    const k = fase >= 2 ? passo.placarIds.indexOf(apontada) : -1;
-    const onde =
-      fase < 2
-        ? 'ainda sem nota'
-        : k < 0
-          ? `fora das ${numero(passo.placarIds.length)} maiores notas`
-          : `${k + 1}ª maior nota`;
-    return `“${nome(apontada)}”: ${onde}.`;
-  }
-  if (fase === 0) return 'Cada ponto é uma peça que ela conhece.';
-  if (fase === 1) return `Os palpites da camada ${camadaAgora() + 1} no mapa das peças.`;
-  if (dentro(3) <= SAIU) return 'Quanto maior e mais claro o ponto, maior a nota da peça.';
-  return 'O círculo marca a peça escolhida.';
+function legendaDaGrade() {
+  if (mostrada() < 0) return 'As peças chegam depois da camada 28.';
+  if (apontada) return `“${nome(apontada.id)}”: ${apontada.k + 1}ª, ${porcento(apontada.p)}`;
+  return 'Mais perto do centro, mais chance.';
 }
 
 $('grade').onpointermove = $('grade').onpointerdown = (e) => {
-  const passo = passoAtual();
+  const passo = conversa.passos[mostrada()];
   if (!passo) return;
   const r = $('grade').getBoundingClientRect();
-  const [x, y] = [e.clientX - r.x, e.clientY - r.y];
-  // Perto de um ponto forte vale o ponto. Senão, a peça que mora ali.
-  const fortes = faseDe(t) >= 2 ? [...passo.placarIds.subarray(0, 60)] : [];
-  const perto = fortes.find((id) => {
-    const [a, b] = lugarDa(id);
-    return Math.hypot(a * r.width - x, b * r.height - y) < 8;
-  });
-  const casa =
-    Math.min(LINHAS - 1, Math.max(0, Math.floor((y / r.height) * LINHAS))) * COLUNAS +
-    Math.min(COLUNAS - 1, Math.max(0, Math.floor((x / r.width) * COLUNAS)));
-  apontada = perto ?? moradores()[casa];
-  if (apontada >= pecas.pecas.length) apontada = undefined;
+  const { cx, cy, rx, ry } = meioDoAlvo(r.width, r.height);
+  apontada = undefined;
+  let menor = 10;
+  for (const a of lugaresNoAlvo(passo)) {
+    const d = Math.hypot(cx + a.x * rx - (e.clientX - r.x), cy + a.y * ry - (e.clientY - r.y));
+    if (d < menor) [menor, apontada] = [d, a];
+  }
 };
 $('grade').onpointerleave = () => {
   apontada = undefined;
 };
-let casas;
-/** Que peça mora em cada lugar do quadro. */
-const moradores = () => {
-  if (!casas) {
-    casas = new Uint16Array(COLUNAS * LINHAS);
-    for (let id = 0; id < casas.length; id++) casas[(id * ESPALHAR) % casas.length] = id;
-  }
-  return casas;
-};
-
-function mostrarPlacar() {
-  const [x, y] = lugarDa(passoAtual().escolhida);
-  $('alvo').style.left = `${x * 100}%`;
-  $('alvo').style.top = `${y * 100}%`;
-  listaFeita = '';
-  mostrarLista();
-}
 
 // As camadas
 
@@ -444,113 +418,115 @@ function narrar(fase) {
   if (passo.trocada) return `Você escolheu *“${nome(passo.escolhida)}”*.`;
   if (dentro(3) <= SAIU) return 'Escolhendo…';
   if (passo.escolhida === ficha.fim) return '*Fim da resposta.*';
-  const chance = passo.finalistas.find(([k]) => k === passo.escolhida)[1];
-  return `Escolhida: *“${nome(passo.escolhida)}”*, ${porcento(chance, passo.finalistas.length === 1)}`;
+  return `Escolhida: *“${nome(passo.escolhida)}”*, ${porcento(fatiaDa(passo.chances, passo.escolhida)[1])}`;
 }
 
 // A lista e a barra, ao vivo
 
-/** A cor de cada lugar na lista, a mesma da fatia dele na barra. */
+/** A cor de cada lugar na lista, a mesma da fatia dele na barra e do ponto dele no alvo. */
 const CORES = ['#1572a3', '#7b2fff', '#0e7c6b', '#a63d63', '#8a6212', '#4455c4'];
+const CORES_CLARAS = ['#4cc4f5', '#b48cff', '#35c9b0', '#f07aa2', '#e0a93a', '#8c9bff'];
 /** Em que ponto da etapa "Escolher" a peça sai. */
 const SAIU = 0.55;
 let listaFeita = '';
 
-/** O que a lista mostra agora: nada, os palpites de uma camada ou as finalistas. */
+/** As peças com mais chance. A escolhida que ficou mais para trás entra na última fileira. */
+function naLista(passo, saiu) {
+  const lista = passo.chances.slice(0, FILEIRAS);
+  if (saiu && !lista.some(([id]) => id === passo.escolhida))
+    lista[FILEIRAS - 1] = passo.chances.find(([id]) => id === passo.escolhida);
+  return lista;
+}
+
+/** A lista fica parada enquanto as camadas trabalham, para dar para ler. Só muda quando a conta termina. */
 function mostrarLista() {
-  const passo = passoAtual();
-  const fase = faseDe(t);
-  const saiu = fase === 3 && dentro(3) > SAIU;
+  const k = mostrada();
+  const passo = conversa.passos[k];
+  const saiu = saiuA(k);
   for (const b of $('finalistas').querySelectorAll('button'))
     b.classList.toggle('saiu', saiu && Number(b.dataset.id) === passo.escolhida);
-  const c = fase === 1 ? camadaAgora() : -1;
-  // A escolhida que estava fora da lista entra na última fileira.
-  const deFora = saiu && !passo.finalistas.slice(0, FILEIRAS).some(([id]) => id === passo.escolhida);
-  const chave = [vezDaConversa, i, Math.min(fase, 2), c, deFora, passo.escolhida, ligada, desligadas.size].join();
+  escrever(
+    $('qual-lista'),
+    !passo
+      ? 'Esperando a camada 28'
+      : saiu
+        ? `${k < i ? 'Última escolhida' : 'Escolhida'}: “${nome(passo.escolhida)}”`
+        : 'Chance de ser a próxima',
+  );
+  const lista = passo ? naLista(passo, saiu) : [];
+  const chave = [vezDaConversa, k, lista.map(([id]) => id), ligada, conversa.gravada].join();
   if (chave === listaFeita) return;
   listaFeita = chave;
 
-  let todas = [];
-  if (fase === 1 && !desligadas.has(c)) todas = passo.palpites[c];
-  if (fase >= 2) todas = passo.finalistas;
-  const fileiras = todas.slice(0, FILEIRAS);
-  if (deFora)
-    fileiras[fileiras.length - 1] = todas.find(([id]) => id === passo.escolhida);
-
-  escrever(
-    $('qual-lista'),
-    fase === 0
-      ? 'Palpites: ainda não pensou'
-      : fase === 1
-        ? `Palpites da camada ${c + 1}${desligadas.has(c) ? ': desligada' : ''}`
-        : `Finalistas, com ousadia ${conversa.ousadia.toLocaleString('pt-BR', { minimumFractionDigits: 1 })}`,
-  );
-
-  const antes = new Map(
-    [...$('finalistas').querySelectorAll('button[data-id]')].map((b) => [b.dataset.id, b.getBoundingClientRect().top]),
-  );
-  const podeTrocar = ligada && !conversa.gravada && fase >= 2;
+  const podeTrocar = ligada && !conversa.gravada;
   $('finalistas').replaceChildren(
-    ...Array.from({ length: FILEIRAS }, (_, k) => {
-      const [id, p] = fileiras[k] ?? [];
+    ...Array.from({ length: FILEIRAS }, (_, n) => {
+      const [id, p] = lista[n] ?? [];
+      const tem = id !== undefined;
       const b = criar(
         'button',
         {
           type: 'button',
-          disabled: !podeTrocar || id === undefined,
-          title: podeTrocar && id !== undefined ? `Escrever “${nome(id)}” e continuar daqui` : '',
-          estilo: { '--p': p ?? 0, '--cor': CORES[k] },
-          onclick: () => trocar(id),
+          disabled: !podeTrocar || !tem,
+          title: podeTrocar && tem ? `Escrever “${nome(id)}” e continuar daqui` : '',
+          estilo: { '--p': p ?? 0, '--cor': CORES[n] },
+          onclick: () => trocar(id, k),
         },
-        criar('span', { textContent: id === undefined ? '' : nomeSolto(id) }),
-        criar('span', { textContent: id === undefined ? '' : porcento(p, todas.length === 1) }),
+        criar('span', { textContent: tem ? nomeSolto(id, k) : '' }),
+        criar('span', { textContent: tem ? porcento(p) : '' }),
       );
-      if (id !== undefined) b.dataset.id = id;
+      if (tem) b.dataset.id = id;
       if (saiu && id === passo.escolhida) b.className = 'saiu';
       return criar('li', {}, b);
     }),
   );
-  // Quem mudou de lugar desliza até o novo.
-  for (const b of $('finalistas').querySelectorAll('button[data-id]')) {
-    const de = antes.get(b.dataset.id);
-    const anda = de === undefined ? 0 : de - b.getBoundingClientRect().top;
-    if (parado) continue;
-    if (anda) b.animate([{ transform: `translateY(${anda}px)` }, { transform: 'none' }], 220);
-    else if (de === undefined) b.animate([{ opacity: 0.2 }, { opacity: 1 }], 220);
-  }
 
-  const fatias = todas.map(([id, p], k) =>
+  const todas = passo?.chances ?? [];
+  const fatias = todas.map(([id, p], n) =>
     criar('i', {
-      textContent: p > 0.14 ? nomeSolto(id) : '',
-      title: `${nome(id)}: ${porcento(p, todas.length === 1)}`,
-      estilo: { width: `${p * 100}%`, '--cor': CORES[k % CORES.length] },
+      textContent: p > 0.14 ? nomeSolto(id, k) : '',
+      title: `${nome(id)}: ${porcento(p)}`,
+      estilo: { width: `${p * 100}%`, '--cor': CORES[n % CORES.length] },
     }),
   );
-  const resto = 1 - todas.reduce((s, [, p]) => s + p, 0);
-  if (todas.length && resto > 0.005)
-    fatias.push(criar('i', { className: 'resto', textContent: resto > 0.18 ? 'outras' : '', estilo: { width: `${resto * 100}%` } }));
   $('fatias').replaceChildren(...fatias);
-  const outras = (fase === 1 ? ficha.pecas : todas.length) - fileiras.length;
   escrever(
     $('sorteio'),
-    fase === 0
-      ? 'Cada fatia é uma peça.'
-      : !todas.length
-        ? ''
-        : todas.length === 1
-          ? 'Ousadia zero: vai sempre a primeira.'
-          : `As outras ${numero(outras)} ${fase === 1 ? 'peças' : 'finalistas'}: ${somaDasOutras(fileiras.map(([, p]) => p))}`,
+    passo
+      ? `As outras ${numero(ficha.pecas - FILEIRAS)} peças: ${somaDasOutras(lista.map(([, p]) => p))}`
+      : 'Cada fatia é uma peça.',
   );
   medir();
 }
 
+/** De onde a onde vai a fatia de uma peça, entre 0 e 1. */
+function fatiaDa(lista, id) {
+  let soma = 0;
+  for (const [k, p] of lista) {
+    if (k === id) return [soma, p];
+    soma += p;
+  }
+  return [0, 0];
+}
+
 /** Onde a agulha está agora, de 0 a 1, e a peça da fatia debaixo dela. */
 function agulha() {
-  const passo = passoAtual();
-  const falta = Math.max(0, 1 - dentro(3) / SAIU);
-  const alvo = passo.trocada ? passo.meio : passo.finalistas.length === 1 ? 0.5 : passo.acaso;
+  const k = mostrada();
+  const passo = conversa.passos[k];
+  // O sorteio usa as chances depois da ousadia. Na barra, a agulha para no mesmo ponto da mesma fatia.
+  const [de, largura] = fatiaDa(passo.finalistas, passo.escolhida);
+  const [comeco, tamanho] = fatiaDa(passo.chances, passo.escolhida);
+  const ponto = passo.trocada || passo.finalistas.length === 1 || !largura ? 0.5 : (passo.acaso - de) / largura;
+  const falta = k < i ? 0 : Math.max(0, 1 - dentro(3) / SAIU);
+  const alvo = comeco + tamanho * Math.min(1, Math.max(0, ponto));
   const x = Math.min(1, Math.max(0, alvo + (parado ? 0 : Math.sin(falta * 13) * 0.45 * falta)));
-  return [x, falta ? sortear(passo.finalistas, x) : passo.escolhida];
+  if (!falta) return [x, passo.escolhida];
+  let soma = 0;
+  const embaixo = passo.chances.find(([, p]) => {
+    soma += p;
+    return x < soma;
+  });
+  return [x, embaixo?.[0]];
 }
 
 // Cada quadro
@@ -573,12 +549,12 @@ function atualizarTextos() {
     b.style.setProperty('--feito', dentro(k));
   }
   const passo = passoAtual();
-  escrever($('legenda-grade'), legendaDaGrade(fase));
+  escrever($('legenda-grade'), legendaDaGrade());
   const c = camadaAgora();
   for (const [k, b] of [...$('camadas').children].entries()) {
     const visto = fase > 1 || (fase === 1 && k <= c);
     const [id, p] = passo.palpites[k][0];
-    escrever(b.lastChild, desligadas.has(k) ? 'fora' : visto ? nomeSolto(id) : k + 1);
+    escrever(b.lastChild, desligadas.has(k) ? 'fora' : visto ? (id === ficha.fim ? 'fim' : nomeSolto(id)) : k + 1);
     b.style.setProperty('--forca', visto && !desligadas.has(k) ? p : 0);
     b.classList.toggle('agora', fase === 1 && k === c);
   }
@@ -592,10 +568,8 @@ function atualizarTextos() {
   }
   mostrarLista();
   const saiu = dentro(3) > SAIU;
-  $('alvo').hidden = !saiu;
-  const [x] = agulha();
-  $('agulha').hidden = fase !== 3;
-  $('agulha').style.left = `${x * 100}%`;
+  $('agulha').hidden = mostrada() < 0 || fase === 2;
+  if (!$('agulha').hidden) $('agulha').style.left = `${agulha()[0] * 100}%`;
   const atual = $('resposta').lastElementChild;
   if (atual?.hidden === saiu) {
     atual.hidden = !saiu;
@@ -630,7 +604,7 @@ function quadro(agora) {
   if (tocando) avancar(dt / VELOCIDADES[velocidade].ms);
   if (!passoAtual()) return;
   atualizarTextos();
-  pintarGrade(passoAtual());
+  pintarGrade();
   const fase = faseDe(t);
   const c = camadaAgora();
   const vivo = passoAtual();
@@ -681,7 +655,9 @@ function mostrarPasso() {
   fecharNeuronio();
   cerebro.acender(passo, tamanhos, conversa.passos[i - 1]);
   mostrarLido();
-  mostrarPlacar();
+  listaFeita = '';
+  apontada = undefined;
+  mostrarLista();
   mostrarResposta();
   medir();
   adiantar();
@@ -1046,17 +1022,12 @@ function refazer(desde) {
   tocar(true);
 }
 
-/** A pessoa escolhe outra peça no lugar da sorteada, e a IA segue dali. */
-function trocar(id) {
-  const passo = passoAtual();
+/** A pessoa escolhe outra peça no lugar da escolhida na palavra `k`, e a IA segue dali. */
+function trocar(id, k) {
   vezDaConversa++;
+  i = k;
   conversa.passos.length = i + 1;
-  let soma = 0;
-  for (const [k, p] of passo.finalistas) {
-    if (k === id) passo.meio = soma + p / 2;
-    soma += p;
-  }
-  Object.assign(passo, { escolhida: id, trocada: true });
+  Object.assign(passoAtual(), { escolhida: id, trocada: true });
   t = comecoDe(3);
   mostrarPasso();
   tocar(true);
@@ -1290,12 +1261,12 @@ const TESTES = [
   },
   {
     nome: 'Sem ousadia, sempre a mesma resposta',
-    veja: 'Com a ousadia em zero ela pega sempre a primeira do placar. Repita a pergunta: sai igual, palavra por palavra.',
+    veja: 'Com a ousadia em zero ela pega sempre a primeira da lista. Repita a pergunta: sai igual, palavra por palavra.',
     viva: () => testar('Por que o céu é azul?', 0),
   },
   {
     nome: 'Com ousadia demais, ela viaja',
-    veja: 'Em 1,5 as fatias da barra ficam parecidas, e palavras improváveis começam a sair. Uma escolha estranha puxa a próxima.',
+    veja: 'Em 1,5 o raio cai mais vezes em palavras com pouca chance. Uma escolha estranha puxa a próxima.',
     viva: () => testar('Por que o céu é azul?', 1.5),
   },
   {
@@ -1305,7 +1276,7 @@ const TESTES = [
   },
   {
     nome: 'Troque uma palavra e mude o futuro',
-    veja: 'Pause e clique em outra finalista do placar. Ela segue dali como se tivesse escolhido, porque só enxerga o texto, e não quem escreveu.',
+    veja: 'Pause e clique em outra palavra da lista. Ela segue dali como se tivesse escolhido, porque só enxerga o texto, e não quem escreveu.',
     viva: () => testar('O que é a fotossíntese?', 0.2),
   },
 ];
@@ -1327,12 +1298,18 @@ $('exemplos').append(
   ...EXEMPLOS.map((e) => criar('button', { type: 'button', textContent: e.pergunta, onclick: () => verGravacao(e) })),
 );
 $('tamanhos').append(
-  ...TAMANHOS.map(([qual, quantos, n]) =>
+  ...TAMANHOS.map(([qual, quantos, camadas, n]) =>
     criar(
       'div',
       {},
-      criar('span', {}, qual, criar('small', { textContent: quantos })),
-      criar('i', { estilo: { width: `${(n / 405) * 100}%` } }),
+      criar(
+        'span',
+        {},
+        qual,
+        criar('small', { textContent: n ? `${quantos} de parâmetros` : 'parâmetros não divulgados' }),
+        criar('small', { textContent: n ? `${camadas} camadas` : 'camadas não divulgadas' }),
+      ),
+      n ? criar('i', { estilo: { width: `${(n / 405) * 100}%` } }) : criar('i', { className: 'segredo', textContent: '?' }),
     ),
   ),
 );
